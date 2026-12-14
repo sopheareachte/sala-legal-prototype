@@ -19,92 +19,120 @@ import { Field, PageHeader } from "@/components/common";
 import { money } from "@/lib/format";
 import { navigate } from "@/lib/router";
 import { useDB } from "@/lib/store";
+import { useLang, useT } from "@/lib/i18n";
 import { FirmFields, FirmHeaderPreview } from "./setup";
+import { DeadlineSettings } from "@/components/deadline-settings";
+import { TelegramSettings } from "@/components/telegram-settings";
 
 export function SettingsView() {
   const { db, updateFirm, reset, can } = useDB();
   const manage = can("settings.manage");
   const [confirm, setConfirm] = useState(false);
   const [rate, setRate] = useState(String(db.firm.khrRate));
+  const [hourly, setHourly] = useState(String(db.firm.defaultHourlyRate ?? 100));
+  const t = useT();
+  const { lang } = useLang();
 
   return (
     <div>
-      <PageHeader title="Firm settings" kh="ការកំណត់" description="Your firm's details appear on invoices, receipts and document headers. Changes save as you type." />
+      <PageHeader
+        title={t("Firm settings")}
+        kh={lang === "en" ? "ការកំណត់" : undefined}
+        description={t("Your firm's details appear on invoices, receipts and document headers. Changes save as you type.")}
+      />
       <div className="grid gap-6 xl:grid-cols-[1fr_360px]">
         <div className="grid content-start gap-6">
         <Card>
           <CardHeader>
-            <CardTitle>Firm profile</CardTitle>
-            <CardDescription>All fields are optional.</CardDescription>
+            <CardTitle>{t("Firm profile")}</CardTitle>
+            <CardDescription>{t("All fields are optional.")}</CardDescription>
           </CardHeader>
           <CardContent>
             <FirmFields />
           </CardContent>
         </Card>
         <LanguageCard />
+        <DeadlineSettings />
+        <TelegramSettings />
         <SecurityCard />
         </div>
         <div className="grid content-start gap-6">
           <div>
-            <p className="mb-2 text-sm font-medium">Header preview</p>
+            <p className="mb-2 text-sm font-medium">{t("Header preview")}</p>
             <FirmHeaderPreview />
           </div>
           <Card>
             <CardHeader>
-              <CardTitle>Currency</CardTitle>
-              <CardDescription>Invoices can be in US dollars or riel. This rate converts between them.</CardDescription>
+              <CardTitle>{t("Currency")}</CardTitle>
+              <CardDescription>{t("Invoices can be in US dollars or riel. This rate converts between them.")}</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-3">
-              <Field label="Riel per 1 USD" htmlFor="khr-rate">
+              <Field label={t("Riel per 1 USD")} htmlFor="khr-rate">
                 <div className="flex gap-2">
                   <Input id="khr-rate" type="number" min={1} value={rate} onChange={(e) => setRate(e.target.value)} />
                   <Button
                     onClick={() => {
                       const n = Number(rate);
-                      if (!n || n < 1) return toast.error("Enter a rate above 0");
+                      if (!n || n < 1) return toast.error(t("Enter a rate above 0"));
                       updateFirm({ khrRate: n });
-                      toast.success(`Rate saved: 1 USD = ${n.toLocaleString()} ៛`);
+                      toast.success(t("Rate saved: 1 USD = {rate} ៛", { rate: n.toLocaleString("en-US") }));
                     }}
                   >
-                    Save
+                    {t("Save")}
                   </Button>
                 </div>
               </Field>
               <p className="text-xs text-muted-foreground">
-                Example: {money(100)} = {money(100 * (Number(rate) || db.firm.khrRate), "KHR")}
+                {t("Example: {usd} = {khr}", { usd: money(100), khr: money(100 * (Number(rate) || db.firm.khrRate), "KHR") })}
               </p>
+              <Field label={t("Default hourly rate (USD)")} htmlFor="hourly-rate" hint={t("Used for time entries when a person has no rate of their own.")}>
+                <div className="flex gap-2">
+                  <Input id="hourly-rate" type="number" min={0} step={5} value={hourly} disabled={!manage} onChange={(e) => setHourly(e.target.value)} />
+                  <Button
+                    variant="outline"
+                    disabled={!manage}
+                    onClick={() => {
+                      const n = Number(hourly);
+                      if (!(n >= 0)) return toast.error(t("Enter a rate of 0 or more"));
+                      updateFirm({ defaultHourlyRate: n });
+                      toast.success(t("Default rate saved: {amount} an hour", { amount: money(n) }));
+                    }}
+                  >
+                    {t("Save")}
+                  </Button>
+                </div>
+              </Field>
             </CardContent>
           </Card>
           <Card>
             <CardHeader>
-              <CardTitle>Access levels
-              </CardTitle>
-              <CardDescription>Each person has one level. Partners change levels on the Team page.</CardDescription>
+              <CardTitle>{t("Access levels")}</CardTitle>
+              <CardDescription>{t("Each person has one level. Partners change levels on the Team page.")}</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-2">
               {ACCESS_LEVELS.map((a) => (
                 <div key={a.value} className="flex items-center justify-between gap-2 text-sm">
                   <AccessBadge level={a.value} />
                   <span className="text-muted-foreground">
-                    {db.staff.filter((s) => s.access === a.value && s.account !== "Disabled").length} people
+                    {t("{n} people", { n: db.staff.filter((s) => s.access === a.value && s.account !== "Disabled").length })}
                   </span>
                 </div>
               ))}
               <Button variant="outline" className="mt-1 justify-start" onClick={() => navigate("team")}>
-                <KeyRound /> See what each level can do
+                <KeyRound /> {t("See what each level can do")}
               </Button>
             </CardContent>
           </Card>
           <Card>
             <CardHeader>
-              <CardTitle>Prototype tools</CardTitle>
+              <CardTitle>{t("Prototype tools")}</CardTitle>
             </CardHeader>
             <CardContent className="grid gap-2">
               <Button variant="outline" className="justify-start" onClick={() => navigate("setup")}>
-                <Wand2 /> Run first-time setup again
+                <Wand2 /> {t("Run first-time setup again")}
               </Button>
               <Button variant="outline" className="justify-start text-destructive" disabled={!manage} onClick={() => setConfirm(true)}>
-                <RotateCcw /> Reset sample data
+                <RotateCcw /> {t("Reset sample data")}
               </Button>
             </CardContent>
           </Card>
@@ -114,25 +142,25 @@ export function SettingsView() {
       <Dialog open={confirm} onOpenChange={setConfirm}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Reset sample data?</DialogTitle>
+            <DialogTitle>{t("Reset sample data?")}</DialogTitle>
             <DialogDescription>
-              This removes the cases, contracts, clients, invoices, accounts and changes you made in this browser and loads the original sample data. You will be signed out.
+              {t("This removes the cases, contracts, clients, invoices, accounts and changes you made in this browser and loads the original sample data. You will be signed out.")}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirm(false)}>
-              Cancel
+              {t("Cancel")}
             </Button>
             <Button
               variant="destructive"
               onClick={() => {
                 reset();
                 setConfirm(false);
-                toast.success("Sample data restored. Sign in with any sample account.");
+                toast.success(t("Sample data restored. Sign in with any sample account."));
                 navigate("dashboard");
               }}
             >
-              <RefreshCw /> Reset
+              <RefreshCw /> {t("Reset")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -176,59 +204,59 @@ function Choice<T extends string>({
 
 function LanguageCard() {
   const { db, updateFirm } = useDB();
+  const t = useT();
   const setInvoice = (v: InvoiceLang) => {
     if (v === db.firm.invoiceLang) return;
     if (updateFirm({ invoiceLang: v }, `Invoice language set to ${v === "km" ? "Khmer only" : "English only"}`))
-      toast.success(v === "km" ? "Invoices now print in Khmer" : "Invoices now print in English");
+      toast.success(v === "km" ? t("Invoices now print in Khmer") : t("Invoices now print in English"));
   };
   const setDoc = (v: DocLang) => {
     if (v === db.firm.docLang) return;
     if (updateFirm({ docLang: v }, `Document language set to ${v === "km" ? "Khmer only" : "Khmer and English"}`))
-      toast.success(v === "km" ? "New documents and contracts start in Khmer only" : "New documents and contracts start in Khmer and English");
+      toast.success(v === "km" ? t("New documents and contracts start in Khmer only") : t("New documents and contracts start in Khmer and English"));
   };
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Languages
-        </CardTitle>
-        <CardDescription>The default for new paperwork. You can still switch language on each invoice, document or contract.</CardDescription>
+        <CardTitle>{t("Document languages")}</CardTitle>
+        <CardDescription>{t("The default for new paperwork. You can still switch language on each invoice, document or contract.")}</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-5">
         <div className="grid gap-2">
           <Label className="flex items-center gap-2">
-            <Receipt className="size-4 text-muted-foreground" /> Invoices and receipts
+            <Receipt className="size-4 text-muted-foreground" /> {t("Invoices and receipts")}
           </Label>
           <Choice
-            label="Invoice language"
+            label={t("Invoice language")}
             value={db.firm.invoiceLang}
             onChange={setInvoice}
             options={[
-              { value: "km", title: "ខ្មែរ (Khmer only)", hint: "Recommended for clients in Cambodia", kh: true },
-              { value: "en", title: "English only", hint: "For foreign clients and companies" },
+              { value: "km", title: t("ខ្មែរ (Khmer only)"), hint: t("Recommended for clients in Cambodia"), kh: true },
+              { value: "en", title: t("English only"), hint: t("For foreign clients and companies") },
             ]}
           />
           {db.firm.invoiceLang === "en" && (
             <Alert>
               <AlertDescription className="text-xs">
-                The General Department of Taxation expects VAT tax invoices to show Khmer. Keep Khmer for tax invoices you file, and use English for client copies.
+                {t("The General Department of Taxation expects VAT tax invoices to show Khmer. Keep Khmer for tax invoices you file, and use English for client copies.")}
               </AlertDescription>
             </Alert>
           )}
         </div>
         <div className="grid gap-2">
           <Label className="flex items-center gap-2">
-            <FileText className="size-4 text-muted-foreground" /> Legal documents and contracts
+            <FileText className="size-4 text-muted-foreground" /> {t("Legal documents and contracts")}
           </Label>
           <Choice
-            label="Document language"
+            label={t("Document language")}
             value={db.firm.docLang}
             onChange={setDoc}
             options={[
-              { value: "km", title: "ខ្មែរ (Khmer only)", hint: "For courts, ministries and local parties", kh: true },
-              { value: "km-en", title: "ខ្មែរ + English", hint: "Khmer first, English under each line" },
+              { value: "km", title: t("ខ្មែរ (Khmer only)"), hint: t("For courts, ministries and local parties"), kh: true },
+              { value: "km-en", title: t("ខ្មែរ + English"), hint: t("Khmer first, English under each line") },
             ]}
           />
-          <p className="text-xs text-muted-foreground">If the two versions ever differ, the Khmer text governs. Bilingual contracts say so in their final article.</p>
+          <p className="text-xs text-muted-foreground">{t("If the two versions ever differ, the Khmer text governs. Bilingual contracts say so in their final article.")}</p>
         </div>
       </CardContent>
     </Card>
@@ -238,46 +266,46 @@ function LanguageCard() {
 function SecurityCard() {
   const { db, updateFirm } = useDB();
   const sec = db.firm.security;
+  const t = useT();
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Sign-in security
-        </CardTitle>
-        <CardDescription>Applies to everyone at the firm. In this prototype the code step accepts any 6 digits.</CardDescription>
+        <CardTitle>{t("Sign-in security")}</CardTitle>
+        <CardDescription>{t("Applies to everyone at the firm. In this prototype the code step accepts any 6 digits.")}</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
         <div className="flex items-start justify-between gap-4">
           <div className="grid gap-0.5">
-            <Label htmlFor="req-2fa">Ask for a code at sign-in</Label>
-            <span className="text-xs text-muted-foreground">After the password, each person enters a 6-digit code from their phone.</span>
+            <Label htmlFor="req-2fa">{t("Ask for a code at sign-in")}</Label>
+            <span className="text-xs text-muted-foreground">{t("After the password, each person enters a 6-digit code from their phone.")}</span>
           </div>
           <Switch
             id="req-2fa"
             checked={sec.require2fa}
             onCheckedChange={(v) => {
               if (updateFirm({ security: { ...sec, require2fa: v } }, v ? "Turned on sign-in codes for everyone" : "Turned off sign-in codes"))
-                toast.success(v ? "Everyone will be asked for a code at sign-in" : "Sign-in codes turned off");
+                toast.success(v ? t("Everyone will be asked for a code at sign-in") : t("Sign-in codes turned off"));
             }}
           />
         </div>
         <div className="flex items-center justify-between gap-4">
           <div className="grid gap-0.5">
-            <Label htmlFor="session-len">Sign people out after</Label>
-            <span className="text-xs text-muted-foreground">How long someone stays signed in on one device.</span>
+            <Label htmlFor="session-len">{t("Sign people out after")}</Label>
+            <span className="text-xs text-muted-foreground">{t("How long someone stays signed in on one device.")}</span>
           </div>
           <Select
             value={String(sec.sessionHours)}
             onValueChange={(v) => {
-              if (updateFirm({ security: { ...sec, sessionHours: Number(v) } }, `Sign-in length set to ${v} hours`)) toast.success("Saved");
+              if (updateFirm({ security: { ...sec, sessionHours: Number(v) } }, `Sign-in length set to ${v} hours`)) toast.success(t("Saved"));
             }}
           >
-            <SelectTrigger id="session-len" className="w-32">
+            <SelectTrigger id="session-len" className="w-auto min-w-32">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {[4, 8, 12, 24, 72].map((h) => (
                 <SelectItem key={h} value={String(h)}>
-                  {h < 24 ? `${h} hours` : `${h / 24} day${h > 24 ? "s" : ""}`}
+                  {h < 24 ? t("{n} hours", { n: h }) : h === 24 ? t("1 day") : t("{n} days", { n: h / 24 })}
                 </SelectItem>
               ))}
             </SelectContent>

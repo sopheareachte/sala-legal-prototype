@@ -23,8 +23,10 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Field, Optional } from "@/components/common";
+import { ConflictAlert, useConflictCheck } from "@/components/conflict-alert";
 import { fileSize, todayISO, uid } from "@/lib/format";
 import { navigate } from "@/lib/router";
+import { useT } from "@/lib/i18n";
 import { useDB } from "@/lib/store";
 import type { Client, DocFile, IdType } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -84,6 +86,7 @@ function ClientForm({
   onSaved?: (c: Client) => void;
 }) {
   const { upsert, log, me } = useDB();
+  const t = useT();
   const isNew = !client;
   const [c, setC] = useState<Client>(() => client ?? emptyClient());
   const [tags, setTags] = useState((client?.tags ?? []).join(", "));
@@ -92,15 +95,30 @@ function ClientForm({
   const company = c.kind === "Company";
   const set = <K extends keyof Client>(k: K, v: Client[K]) =>
     setC((s) => ({ ...s, [k]: v }));
+  // Check new clients, and existing ones when their name or ID number changes.
+  const identityChanged =
+    isNew ||
+    c.name.trim() !== client.name ||
+    (c.nameKh ?? "").trim() !== (client.nameKh ?? "") ||
+    c.idNumber.trim() !== client.idNumber;
+  const conflicts = useConflictCheck({
+    forNames: identityChanged ? [c.name, c.nameKh ?? ""] : [],
+    againstNames: [],
+    idNumbers: identityChanged ? [c.idNumber] : [],
+    skipClientId: client?.id,
+  });
 
   const save = () => {
     if (!c.name.trim())
       return toast.error(
-        company ? "Enter the company name" : "Enter the client's name",
+        company ? t("Enter the company name") : t("Enter the client's name"),
       );
+    if (conflicts.blocked)
+      return toast.error(t("A partner or attorney needs to clear the possible conflict first"));
     const saved: Client = {
       ...c,
       name: c.name.trim(),
+      telegram: c.telegram?.trim() || undefined,
       tags: tags
         .split(",")
         .map((t) => t.trim())
@@ -127,7 +145,7 @@ function ClientForm({
       "client",
       `client-${saved.id}`,
     );
-    toast.success(isNew ? `${saved.name} added to clients` : "Client saved");
+    toast.success(isNew ? t("{name} added to clients", { name: saved.name }) : t("Client saved"));
     onDone();
     onSaved?.(saved);
     if (isNew) navigate(`client-${saved.id}`);
@@ -137,11 +155,10 @@ function ClientForm({
     <>
       <DialogHeader>
         <DialogTitle>
-          {isNew ? "New client" : `Edit ${client.name}`}
+          {isNew ? t("New client") : t("Edit {name}", { name: client.name })}
         </DialogTitle>
         <DialogDescription>
-          Identity details as on the Khmer national ID card, passport or company
-          registration.
+          {t("Identity details as on the Khmer national ID card, passport or company registration.")}
         </DialogDescription>
       </DialogHeader>
       <form
@@ -162,14 +179,14 @@ function ClientForm({
                 c.kind === k && "bg-background text-foreground shadow-sm",
               )}
             >
-              {k === "Individual" ? "Individual" : "Company"}
+              {t(k)}
             </button>
           ))}
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Field
-            label={company ? "Company name" : "Full name"}
+            label={company ? t("Company name") : t("Full name")}
             htmlFor="cl-name"
           >
             <Input
@@ -178,14 +195,14 @@ function ClientForm({
               value={c.name}
               onChange={(e) => set("name", e.target.value)}
               placeholder={
-                company ? "e.g. Angkor Rice Export Co., Ltd." : "e.g. Sok Dara"
+                company ? t("e.g. Angkor Rice Export Co., Ltd.") : t("e.g. Sok Dara")
               }
             />
           </Field>
           <Field
             label={
               <>
-                Name in Khmer <Optional />
+                {t("Name in Khmer")} <Optional />
               </>
             }
             htmlFor="cl-kh"
@@ -199,7 +216,7 @@ function ClientForm({
             />
           </Field>
           {!company && (
-            <Field label="ID document">
+            <Field label={t("ID document")}>
               <Select
                 value={c.idType}
                 onValueChange={(v) => set("idType", v as IdType)}
@@ -209,9 +226,9 @@ function ClientForm({
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="National ID">
-                    Khmer national ID card
+                    {t("Khmer national ID card")}
                   </SelectItem>
-                  <SelectItem value="Passport">Passport</SelectItem>
+                  <SelectItem value="Passport">{t("Passport")}</SelectItem>
                 </SelectContent>
               </Select>
             </Field>
@@ -219,10 +236,10 @@ function ClientForm({
           <Field
             label={
               company
-                ? "Registration no. (MOC)"
+                ? t("Registration no. (MOC)")
                 : c.idType === "Passport"
-                  ? "Passport number"
-                  : "National ID number"
+                  ? t("Passport number")
+                  : t("National ID number")
             }
             htmlFor="cl-id"
           >
@@ -232,15 +249,15 @@ function ClientForm({
               onChange={(e) => set("idNumber", e.target.value)}
               placeholder={
                 company
-                  ? "e.g. 00012345"
+                  ? t("e.g. 00012345")
                   : c.idType === "Passport"
-                    ? "e.g. N01234567"
-                    : "9 digits, e.g. 010245781"
+                    ? t("e.g. N01234567")
+                    : t("9 digits, e.g. 010245781")
               }
             />
           </Field>
           <Field
-            label={company ? "Registration date" : "Date of birth"}
+            label={company ? t("Registration date") : t("Date of birth")}
             htmlFor="cl-dob"
           >
             <Input
@@ -254,7 +271,7 @@ function ClientForm({
             <Field
               label={
                 <>
-                  Gender <Optional />
+                  {t("Gender")} <Optional />
                 </>
               }
             >
@@ -268,14 +285,14 @@ function ClientForm({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="none">Not set</SelectItem>
-                  <SelectItem value="Female">Female</SelectItem>
-                  <SelectItem value="Male">Male</SelectItem>
+                  <SelectItem value="none">{t("Not set")}</SelectItem>
+                  <SelectItem value="Female">{t("Female")}</SelectItem>
+                  <SelectItem value="Male">{t("Male")}</SelectItem>
                 </SelectContent>
               </Select>
             </Field>
           )}
-          <Field label="Phone number" htmlFor="cl-phone">
+          <Field label={t("Phone number")} htmlFor="cl-phone">
             <Input
               id="cl-phone"
               type="tel"
@@ -287,7 +304,7 @@ function ClientForm({
           <Field
             label={
               <>
-                Email <Optional />
+                {t("Email")} <Optional />
               </>
             }
             htmlFor="cl-email"
@@ -299,7 +316,23 @@ function ClientForm({
               onChange={(e) => set("email", e.target.value)}
             />
           </Field>
-          <Field label="Nationality" htmlFor="cl-nat">
+          <Field
+            label={
+              <>
+                {t("Telegram")} <Optional />
+              </>
+            }
+            htmlFor="cl-telegram"
+            hint={t("Username or phone for reminders")}
+          >
+            <Input
+              id="cl-telegram"
+              value={c.telegram ?? ""}
+              onChange={(e) => set("telegram", e.target.value)}
+              placeholder={t("@username or 012 345 678")}
+            />
+          </Field>
+          <Field label={t("Nationality")} htmlFor="cl-nat">
             <Input
               id="cl-nat"
               value={c.nationality ?? ""}
@@ -309,11 +342,11 @@ function ClientForm({
           <Field
             label={
               <>
-                Tags <Optional />
+                {t("Tags")} <Optional />
               </>
             }
             htmlFor="cl-tags"
-            hint="Comma separated, e.g. Retainer, Expat"
+            hint={t("Comma separated, e.g. Retainer, Expat")}
           >
             <Input
               id="cl-tags"
@@ -322,33 +355,32 @@ function ClientForm({
             />
           </Field>
           <Field
-            label="Address"
+            label={t("Address")}
             htmlFor="cl-addr"
             className="sm:col-span-2"
-            hint="House no., street, Sangkat/Commune, Khan/District, Province"
+            hint={t("House no., street, Sangkat/Commune, Khan/District, Province")}
           >
             <Textarea
               id="cl-addr"
               rows={2}
               value={c.address}
               onChange={(e) => set("address", e.target.value)}
-              placeholder="No. 45, Street 240, Sangkat Chey Chumneah, Khan Daun Penh, Phnom Penh"
+              placeholder={t("No. 45, Street 240, Sangkat Chey Chumneah, Khan Daun Penh, Phnom Penh")}
             />
           </Field>
         </div>
+
+        <ConflictAlert check={conflicts} />
 
         {isNew && (
           <div className="grid gap-2 rounded-lg border border-dashed p-3">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <p className="text-sm font-medium">
-                  Documents{" "}
-                  <span className="font-normal text-muted-foreground">
-                    (optional)
-                  </span>
+                  {t("Documents")} <Optional />
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  ID card or passport copy, company certificate
+                  {t("ID card or passport copy, company certificate")}
                 </p>
               </div>
               <Button
@@ -357,7 +389,7 @@ function ClientForm({
                 variant="outline"
                 onClick={() => fileRef.current?.click()}
               >
-                <FileUp /> Add files
+                <FileUp /> {t("Add files")}
               </Button>
             </div>
             {files.length > 0 && (
@@ -369,7 +401,7 @@ function ClientForm({
                       type="button"
                       className="cursor-pointer"
                       onClick={() => setFiles(files.filter((_, j) => j !== i))}
-                      aria-label="Remove file"
+                      aria-label={t("Remove file")}
                     >
                       <X />
                     </button>
@@ -392,9 +424,11 @@ function ClientForm({
 
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onDone}>
-            Cancel
+            {t("Cancel")}
           </Button>
-          <Button type="submit">{isNew ? "Add client" : "Save changes"}</Button>
+          <Button type="submit" disabled={conflicts.blocked}>
+            {isNew ? t("Add client") : t("Save changes")}
+          </Button>
         </DialogFooter>
       </form>
     </>

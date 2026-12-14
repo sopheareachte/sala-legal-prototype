@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/table";
 import { EmptyState, PageHeader, PersonAvatar } from "@/components/common";
 import { fmtDate, money } from "@/lib/format";
+import { useLang, useT } from "@/lib/i18n";
 import { navigate } from "@/lib/router";
 import { useDB } from "@/lib/store";
 import { useUI } from "@/lib/ui-state";
@@ -39,6 +40,8 @@ import { clientStats } from "./client-stats";
 import { isNarrowScreen } from "@/lib/viewport";
 
 export function ClientsView() {
+  const t = useT();
+  const { lang } = useLang();
   const { db, can } = useDB();
   const ui = useUI();
   const [q, setQ] = useState("");
@@ -58,21 +61,21 @@ export function ClientsView() {
   const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 
   const kpis = [
-    { label: "Clients", value: db.clients.length },
+    { label: t("Clients"), value: db.clients.length },
     {
-      label: "Individuals",
+      label: t("Individuals"),
       value: db.clients.filter((c) => c.kind === "Individual").length,
     },
     {
-      label: "Companies",
+      label: t("Companies"),
       value: db.clients.filter((c) => c.kind === "Company").length,
     },
     {
-      label: "New this month",
+      label: t("New this month"),
       value: db.clients.filter((c) => c.createdAt.startsWith(monthKey)).length,
     },
     {
-      label: "With open matters",
+      label: t("With open matters"),
       value: rows.filter(
         (r) => r.s.openCases.length + r.s.openContracts.length > 0,
       ).length,
@@ -99,13 +102,13 @@ export function ClientsView() {
   return (
     <div>
       <PageHeader
-        title="Clients"
-        kh="អតិថិជន"
-        description="Everyone the firm works for, with their cases, contracts and what they owe."
+        title={t("Clients")}
+        kh={lang === "en" ? "អតិថិជន" : undefined}
+        description={t("Everyone the firm works for, with their cases, contracts and what they owe.")}
         actions={
           can("clients.edit") && (
             <Button onClick={() => ui.setNewClient(true)}>
-              <UserPlus /> New client
+              <UserPlus /> {t("New client")}
             </Button>
           )
         }
@@ -132,42 +135,43 @@ export function ClientsView() {
           <Input
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search name, Khmer name, phone or ID number"
+            placeholder={t("Search name, Khmer name, phone or ID number")}
+            aria-label={t("Search clients")}
             className="pl-8"
           />
         </div>
         <div className="flex flex-wrap gap-2">
           <Select value={kind} onValueChange={setKind}>
-            <SelectTrigger className="w-36" aria-label="Client type">
+            <SelectTrigger className="min-w-36" aria-label={t("Client type")}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All types</SelectItem>
-              <SelectItem value="Individual">Individuals</SelectItem>
-              <SelectItem value="Company">Companies</SelectItem>
+              <SelectItem value="all">{t("All types")}</SelectItem>
+              <SelectItem value="Individual">{t("Individuals")}</SelectItem>
+              <SelectItem value="Company">{t("Companies")}</SelectItem>
             </SelectContent>
           </Select>
           <Select value={tag} onValueChange={setTag}>
-            <SelectTrigger className="w-36" aria-label="Tag">
+            <SelectTrigger className="min-w-36" aria-label={t("Tag")}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All tags</SelectItem>
-              {tags.map((t) => (
-                <SelectItem key={t} value={t}>
-                  {t}
+              <SelectItem value="all">{t("All tags")}</SelectItem>
+              {tags.map((tg) => (
+                <SelectItem key={tg} value={tg}>
+                  {tg}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
           <Select value={open} onValueChange={setOpen}>
-            <SelectTrigger className="w-40" aria-label="Open cases">
+            <SelectTrigger className="min-w-40" aria-label={t("Open cases")}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">Any case status</SelectItem>
-              <SelectItem value="yes">Has an open case</SelectItem>
-              <SelectItem value="no">No open case</SelectItem>
+              <SelectItem value="all">{t("Any case status")}</SelectItem>
+              <SelectItem value="yes">{t("Has an open case")}</SelectItem>
+              <SelectItem value="no">{t("No open case")}</SelectItem>
             </SelectContent>
           </Select>
           <div className="flex rounded-md border p-0.5">
@@ -175,7 +179,7 @@ export function ClientsView() {
               size="icon-sm"
               variant={layout === "table" ? "secondary" : "ghost"}
               onClick={() => setLayout("table")}
-              aria-label="Table view"
+              aria-label={t("Table view")}
             >
               <List />
             </Button>
@@ -183,7 +187,7 @@ export function ClientsView() {
               size="icon-sm"
               variant={layout === "cards" ? "secondary" : "ghost"}
               onClick={() => setLayout("cards")}
-              aria-label="Card view"
+              aria-label={t("Card view")}
             >
               <LayoutGrid />
             </Button>
@@ -194,24 +198,24 @@ export function ClientsView() {
       {shown.length === 0 ? (
         <EmptyState
           icon={Users}
-          title="No clients match"
-          description="Try another search or clear the filters."
+          title={t("No clients match")}
+          description={t("Try another search or clear the filters.")}
         />
       ) : layout === "table" ? (
         <div className="rounded-lg border bg-card">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Client</TableHead>
-                <TableHead className="hidden @3xl:table-cell">ID</TableHead>
-                <TableHead className="hidden @xl:table-cell">Phone</TableHead>
-                <TableHead className="text-center">Open cases</TableHead>
+                <TableHead>{t("Client")}</TableHead>
+                <TableHead className="hidden @3xl:table-cell">{t("ID")}</TableHead>
+                <TableHead className="hidden @xl:table-cell">{t("Phone")}</TableHead>
+                <TableHead className="text-center">{t("Open cases")}</TableHead>
                 <TableHead className="hidden text-center @3xl:table-cell">
-                  Contracts
+                  {t("Contracts")}
                 </TableHead>
-                <TableHead className="text-right">Outstanding</TableHead>
+                <TableHead className="text-right">{t("Outstanding")}</TableHead>
                 <TableHead className="hidden @6xl:table-cell">
-                  Last activity
+                  {t("Last activity")}
                 </TableHead>
               </TableRow>
             </TableHeader>
@@ -231,20 +235,20 @@ export function ClientsView() {
                             {c.name}
                           </span>
                           {c.kind === "Company" && (
-                            <Building2 className="size-3.5 text-muted-foreground" />
+                            <Building2 className="size-3.5 text-muted-foreground" aria-label={t("Company")} />
                           )}
                         </p>
                         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                           {c.nameKh && (
                             <span className="font-khmer">{c.nameKh}</span>
                           )}
-                          {c.tags?.slice(0, 2).map((t) => (
+                          {c.tags?.slice(0, 2).map((tg) => (
                             <Badge
-                              key={t}
+                              key={tg}
                               variant="outline"
                               className="h-4 px-1 text-[10px]"
                             >
-                              {t}
+                              {tg}
                             </Badge>
                           ))}
                         </p>
@@ -253,7 +257,7 @@ export function ClientsView() {
                   </TableCell>
                   <TableCell className="hidden @3xl:table-cell">
                     <p className="text-xs text-muted-foreground">
-                      {c.kind === "Company" ? "Registration" : c.idType}
+                      {c.kind === "Company" ? t("Registration") : t(c.idType)}
                     </p>
                     <p className="font-mono text-[13px]">{c.idNumber || "—"}</p>
                   </TableCell>
@@ -305,7 +309,7 @@ export function ClientsView() {
                         {c.nameKh && (
                           <span className="font-khmer">{c.nameKh} · </span>
                         )}
-                        {c.kind}
+                        {t(c.kind)}
                       </p>
                     </div>
                   </div>
@@ -317,13 +321,13 @@ export function ClientsView() {
                       <p className="text-base font-semibold">
                         {s.openCases.length}
                       </p>
-                      <p className="text-muted-foreground">Open cases</p>
+                      <p className="text-muted-foreground">{t("Open cases")}</p>
                     </div>
                     <div>
                       <p className="text-base font-semibold">
                         {s.contracts.length}
                       </p>
-                      <p className="text-muted-foreground">Contracts</p>
+                      <p className="text-muted-foreground">{t("Contracts")}</p>
                     </div>
                     <div>
                       <p
@@ -332,9 +336,9 @@ export function ClientsView() {
                           s.outstanding > 0 && "text-warning-foreground",
                         )}
                       >
-                        ${Math.round(s.outstanding).toLocaleString()}
+                        ${Math.round(s.outstanding).toLocaleString("en-US")}
                       </p>
-                      <p className="text-muted-foreground">Owed</p>
+                      <p className="text-muted-foreground">{t("Owed")}</p>
                     </div>
                   </div>
                 </div>

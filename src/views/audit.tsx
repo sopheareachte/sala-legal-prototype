@@ -13,6 +13,8 @@ import { EmptyState, PageHeader, PersonAvatar } from "@/components/common";
 import { useDB } from "@/lib/store";
 import type { AuditAction, AuditEntry } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { useLang, useT } from "@/lib/i18n";
+import type { UiLang } from "@/lib/types";
 
 const ACTION: Record<AuditAction, { label: string; variant: React.ComponentProps<typeof Badge>["variant"] }> = {
   create: { label: "Created", variant: "success" },
@@ -31,6 +33,20 @@ const ACTION: Record<AuditAction, { label: string; variant: React.ComponentProps
   share: { label: "Shared", variant: "info" },
   denied: { label: "Blocked", variant: "destructive" },
 };
+
+/**
+ * Action badges use their own dictionary keys ("Created (audit action)") so a short word such as
+ * "Created" can read as an action here while it means a date column elsewhere.
+ */
+function inContext(t: ReturnType<typeof useT>, en: string, context: string) {
+  const key = `${en} (${context})`;
+  const v = t(key);
+  return v === key ? en : v;
+}
+
+function actionLabel(t: ReturnType<typeof useT>, action: AuditAction) {
+  return inContext(t, ACTION[action].label, "audit action");
+}
 
 const ACTION_GROUPS: { value: string; label: string; actions: AuditAction[] }[] = [
   { value: "all", label: "All actions", actions: [] },
@@ -52,10 +68,14 @@ const RANGES = [
   { value: "all", label: "All time" },
 ];
 
-function dayLabel(iso: string) {
+const KH_DAYS = ["អាទិត្យ", "ចន្ទ", "អង្គារ", "ពុធ", "ព្រហស្បតិ៍", "សុក្រ", "សៅរ៍"];
+const KH_MONTHS = ["មករា", "កុម្ភៈ", "មីនា", "មេសា", "ឧសភា", "មិថុនា", "កក្កដា", "សីហា", "កញ្ញា", "តុលា", "វិច្ឆិកា", "ធ្នូ"];
+
+function dayLabel(iso: string, t: ReturnType<typeof useT>, lang: UiLang) {
   const d = new Date(iso);
-  if (isToday(d)) return "Today";
-  if (isYesterday(d)) return "Yesterday";
+  if (isToday(d)) return t("Today");
+  if (isYesterday(d)) return t("Yesterday");
+  if (lang === "km") return `ថ្ងៃ${KH_DAYS[d.getDay()]} ទី${d.getDate()} ខែ${KH_MONTHS[d.getMonth()]} ឆ្នាំ${d.getFullYear()}`;
   return format(d, "EEEE d MMMM yyyy");
 }
 
@@ -73,6 +93,8 @@ export function AuditView() {
   const [range, setRange] = useState("30");
   const [limit, setLimit] = useState(60);
   const [open, setOpen] = useState<string | null>(null);
+  const t = useT();
+  const { lang } = useLang();
 
   const entities = useMemo(() => Array.from(new Set(db.audit.map((a) => a.entity))).sort(), [db.audit]);
 
@@ -100,18 +122,18 @@ export function AuditView() {
   };
 
   const exportCsv = () => {
-    const head = ["Date and time", "Person", "Access level", "Action", "Item type", "Item", "What happened", "Changes"];
+    const head = ["Date and time", "Person", "Access level", "Action", "Item type", "Item", "What happened", "Changes"].map((h) => inContext(t, h, "audit column"));
     const lines = rows.map((r) => {
       const p = staff(r.actorId);
       return [
         format(new Date(r.at), "yyyy-MM-dd HH:mm:ss"),
-        p?.name ?? "System",
-        p?.access ?? "",
-        ACTION[r.action].label,
-        r.entity,
+        p?.name ?? t("System"),
+        p ? t(p.access) : "",
+        actionLabel(t, r.action),
+        t(r.entity),
         r.label,
         r.summary,
-        (r.changes ?? []).map((c) => `${c.field}: ${c.from ?? "(empty)"} → ${c.to ?? "(empty)"}`).join("; "),
+        (r.changes ?? []).map((c) => `${t(c.field)}: ${c.from ?? t("(empty)")} → ${c.to ?? t("(empty)")}`).join("; "),
       ]
         .map(csvCell)
         .join(",");
@@ -126,41 +148,41 @@ export function AuditView() {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     audit({ action: "export", entity: "Audit trail", label: "Audit trail", summary: `Downloaded ${rows.length} audit entries as a spreadsheet` });
-    toast.success(`Downloaded ${rows.length} entries`, { description: "Opens in Excel or Google Sheets." });
+    toast.success(rows.length === 1 ? t("Downloaded 1 entry") : t("Downloaded {n} entries", { n: rows.length }), { description: t("Opens in Excel or Google Sheets.") });
   };
 
   const filtered = q || who !== "all" || group !== "all" || entity !== "all" || range !== "30";
-  const shown = rows.slice(0, limit).map((r, i, list) => ({ r, day: dayLabel(r.at), header: i === 0 || dayLabel(list[i - 1].at) !== dayLabel(r.at) }));
+  const shown = rows.slice(0, limit).map((r, i, list) => ({ r, day: dayLabel(r.at, t, lang), header: i === 0 || new Date(list[i - 1].at).toDateString() !== new Date(r.at).toDateString() }));
 
   return (
     <div>
       <PageHeader
-        title="Audit trail"
-        kh="កំណត់ត្រាសកម្មភាព"
-        description="Who did what, and when. Every sign-in, change, deletion, invitation and blocked attempt is kept here. Only partners can see this page."
+        title={t("Audit trail")}
+        kh={lang === "en" ? "កំណត់ត្រាសកម្មភាព" : undefined}
+        description={t("Who did what, and when. Every sign-in, change, deletion, invitation and blocked attempt is kept here. Only partners can see this page.")}
         actions={
           <Button variant="outline" onClick={exportCsv} disabled={!rows.length}>
-            <Download /> Download spreadsheet
+            <Download /> {t("Download spreadsheet")}
           </Button>
         }
       />
       <Tabs defaultValue="audit">
         <TabsList>
-          <TabsTrigger value="audit">Audit trail</TabsTrigger>
-          <TabsTrigger value="activity">Activity feed</TabsTrigger>
+          <TabsTrigger value="audit">{t("Audit trail")}</TabsTrigger>
+          <TabsTrigger value="activity">{t("Activity feed")}</TabsTrigger>
         </TabsList>
         <TabsContent value="audit" className="grid gap-4">
           <div className="grid gap-2 rounded-lg border bg-card p-3 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr_1fr]">
             <div className="relative sm:col-span-2 lg:col-span-1">
               <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
-              <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search names, numbers, changes" className="pl-8" aria-label="Search the audit trail" />
+              <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Search names, numbers, changes")} className="pl-8" aria-label={t("Search the audit trail")} />
             </div>
             <Select value={who} onValueChange={setWho}>
-              <SelectTrigger aria-label="Person">
+              <SelectTrigger aria-label={t("Person")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">Everyone</SelectItem>
+                <SelectItem value="all">{t("Everyone")}</SelectItem>
                 {db.staff.map((s) => (
                   <SelectItem key={s.id} value={s.id}>
                     {s.name}
@@ -169,38 +191,38 @@ export function AuditView() {
               </SelectContent>
             </Select>
             <Select value={group} onValueChange={setGroup}>
-              <SelectTrigger aria-label="Action">
+              <SelectTrigger aria-label={t("Action")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 {ACTION_GROUPS.map((g) => (
                   <SelectItem key={g.value} value={g.value}>
-                    {g.label}
+                    {t(g.label)}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
             <Select value={entity} onValueChange={setEntity}>
-              <SelectTrigger aria-label="Item type">
+              <SelectTrigger aria-label={t("Item type")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All item types</SelectItem>
+                <SelectItem value="all">{t("All item types")}</SelectItem>
                 {entities.map((e) => (
                   <SelectItem key={e} value={e}>
-                    {e}
+                    {t(e)}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
             <Select value={range} onValueChange={setRange}>
-              <SelectTrigger aria-label="Date range">
+              <SelectTrigger aria-label={t("Date range")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 {RANGES.map((r) => (
                   <SelectItem key={r.value} value={r.value}>
-                    {r.label}
+                    {t(r.label)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -209,14 +231,14 @@ export function AuditView() {
 
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="text-muted-foreground">
-              {rows.length} {rows.length === 1 ? "entry" : "entries"}
+              {rows.length === 1 ? t("1 entry") : t("{n} entries", { n: rows.length })}
             </span>
-            <Badge variant="info">{stats.changes} changes</Badge>
-            <Badge variant="secondary">{stats.signIns} sign-ins</Badge>
+            <Badge variant="info">{stats.changes === 1 ? t("1 change") : t("{n} changes", { n: stats.changes })}</Badge>
+            <Badge variant="secondary">{stats.signIns === 1 ? t("1 sign-in") : t("{n} sign-ins", { n: stats.signIns })}</Badge>
             {stats.denied > 0 && (
               <button type="button" onClick={() => setGroup("denied")} className="cursor-pointer">
                 <Badge variant="destructive">
-                  <ShieldAlert /> {stats.denied} blocked
+                  <ShieldAlert /> {t("{n} blocked", { n: stats.denied })}
                 </Badge>
               </button>
             )}
@@ -232,13 +254,13 @@ export function AuditView() {
                   setRange("30");
                 }}
               >
-                Clear filters
+                {t("Clear filters")}
               </button>
             )}
           </div>
 
           {rows.length === 0 ? (
-            <EmptyState icon={History} title="Nothing matches" description="Try a longer date range or clear the filters." />
+            <EmptyState icon={History} title={t("Nothing matches")} description={t("Try a longer date range or clear the filters.")} />
           ) : (
             <div className="overflow-hidden rounded-lg border bg-card">
               {shown.map(({ r, day, header }) => (
@@ -250,14 +272,14 @@ export function AuditView() {
               {rows.length > limit && (
                 <div className="border-t p-3 text-center">
                   <Button variant="ghost" onClick={() => setLimit(limit + 60)}>
-                    Show {Math.min(60, rows.length - limit)} more
+                    {t("Show {n} more", { n: Math.min(60, rows.length - limit) })}
                   </Button>
                 </div>
               )}
             </div>
           )}
           <p className="text-xs text-muted-foreground">
-            In the real app entries cannot be edited or deleted, and they are kept for at least 7 years. This prototype keeps the latest 500 on this browser.
+            {t("In the real app entries cannot be edited or deleted, and they are kept for at least 7 years. This prototype keeps the latest 500 on this browser.")}
           </p>
         </TabsContent>
         <TabsContent value="activity">
@@ -270,6 +292,7 @@ export function AuditView() {
 
 function AuditRow({ entry: r, open, onToggle }: { entry: AuditEntry; open: boolean; onToggle: () => void }) {
   const { staff } = useDB();
+  const t = useT();
   const p = staff(r.actorId);
   const a = ACTION[r.action];
   const more = !!r.changes?.length;
@@ -286,9 +309,9 @@ function AuditRow({ entry: r, open, onToggle }: { entry: AuditEntry; open: boole
         <PersonAvatar name={p?.name ?? "System"} photo={p?.photo} className="mt-0.5 size-8" />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="text-sm font-medium">{p?.name ?? "System"}</span>
-            <Badge variant={a.variant}>{a.label}</Badge>
-            <span className="text-xs text-muted-foreground">{r.entity}</span>
+            <span className="text-sm font-medium">{p?.name ?? t("System")}</span>
+            <Badge variant={a.variant}>{actionLabel(t, r.action)}</Badge>
+            <span className="text-xs text-muted-foreground">{t(r.entity)}</span>
           </div>
           <p className="mt-0.5 text-sm break-words">
             {r.summary}
@@ -296,23 +319,24 @@ function AuditRow({ entry: r, open, onToggle }: { entry: AuditEntry; open: boole
               <>
                 {" "}
                 <a href={`#${r.link}`} onClick={(e) => e.stopPropagation()} className="text-primary hover:underline">
-                  Open
+                  {t("Open")}
                 </a>
               </>
             )}
           </p>
           {more && !open && (
             <p className="mt-0.5 text-xs text-muted-foreground">
-              {r.changes!.map((c) => c.field).join(", ")} · show what changed
+              {t("{fields} · show what changed", { fields: r.changes!.map((c) => t(c.field)).join(", ") })}
             </p>
           )}
           {open && more && (
             <dl className="mt-2 grid gap-1 rounded-lg bg-muted/50 p-2.5 text-xs">
               {r.changes!.map((c) => (
                 <div key={c.field} className="grid gap-x-2 sm:grid-cols-[140px_1fr]">
-                  <dt className="font-medium">{c.field}</dt>
+                  <dt className="font-medium">{t(c.field)}</dt>
                   <dd className="break-words text-muted-foreground">
-                    <span className="line-through decoration-muted-foreground/50">{c.from ?? "(empty)"}</span> → <span className="text-foreground">{c.to ?? "(empty)"}</span>
+                    <span className="line-through decoration-muted-foreground/50">{c.from === undefined ? t("(empty)") : t(c.from)}</span> →{" "}
+                    <span className="text-foreground">{c.to === undefined ? t("(empty)") : t(c.to)}</span>
                   </dd>
                 </div>
               ))}
@@ -331,8 +355,9 @@ function AuditRow({ entry: r, open, onToggle }: { entry: AuditEntry; open: boole
 /** Plain-language feed of what happened across the firm. */
 export function ActivityFeed({ limit = 80 }: { limit?: number }) {
   const { db, staff } = useDB();
+  const t = useT();
   const items = [...db.activity].sort((a, b) => b.at.localeCompare(a.at)).slice(0, limit);
-  if (!items.length) return <EmptyState icon={History} title="No activity yet" description="Changes to cases, contracts, clients and invoices show up here." />;
+  if (!items.length) return <EmptyState icon={History} title={t("No activity yet")} description={t("Changes to cases, contracts, clients and invoices show up here.")} />;
   return (
     <ol className="overflow-hidden rounded-lg border bg-card">
       {items.map((a) => {

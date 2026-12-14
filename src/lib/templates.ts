@@ -1,5 +1,5 @@
 import type { Client, Contract, Firm, LegalCase, Staff } from "./types";
-import { buddhistEra, fmtDate, khmerDate, khNum, money } from "./format";
+import { buddhistEra, fmtDateEn, khmerDate, khNum, money } from "./format";
 
 // SAMPLE TEMPLATES — placeholder text for the prototype only. Not legal advice;
 // a Cambodian lawyer must write the real templates.
@@ -374,7 +374,7 @@ export function fillTemplate(
     "client.name": client?.name,
     "client.idType": client?.idType,
     "client.idNumber": client?.idNumber,
-    "client.dob": client?.dob ? fmtDate(client.dob) : undefined,
+    "client.dob": client?.dob ? fmtDateEn(client.dob) : undefined,
     "client.address": client?.address,
     "client.phone": client?.phone,
     "case.ref": legalCase?.ref,
@@ -388,9 +388,9 @@ export function fillTemplate(
     "contract.ref": contract?.ref,
     "contract.subject": contract?.subject,
     "contract.value": contract?.value ? money(contract.value, contract.currency) : undefined,
-    "contract.startDate": contract?.startDate ? fmtDate(contract.startDate) : undefined,
-    "contract.endDate": contract?.endDate ? fmtDate(contract.endDate) : undefined,
-    today: fmtDate(new Date().toISOString()),
+    "contract.startDate": contract?.startDate ? fmtDateEn(contract.startDate) : undefined,
+    "contract.endDate": contract?.endDate ? fmtDateEn(contract.endDate) : undefined,
+    today: fmtDateEn(new Date().toISOString()),
     todayKh: khmerDate(),
   };
   // Raw HTML values (not escaped).
@@ -405,7 +405,7 @@ export function fillTemplate(
     map[`${k}.name`] = p.name;
     map[`${k}.idType`] = p.idType;
     map[`${k}.idNumber`] = p.idNumber;
-    map[`${k}.dob`] = p.dob ? fmtDate(p.dob) : undefined;
+    map[`${k}.dob`] = p.dob ? fmtDateEn(p.dob) : undefined;
     map[`${k}.address`] = p.address;
     map[`${k}.phone`] = p.phone;
   }

@@ -1,6 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { LinkedLaws } from "@/components/matter/linked-laws";
+import { DocChecklist } from "@/components/matter/doc-checklist";
+import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   Briefcase,
@@ -29,15 +31,18 @@ import { DocumentsPanel } from "@/components/matter/documents-panel";
 import { EVENT_TONE, EventCalendar } from "@/components/matter/event-calendar";
 import { KanbanBoard } from "@/components/matter/kanban-board";
 import { TaskList } from "@/components/matter/task-list";
+import { HearingLog } from "@/components/matter/hearing-log";
+import { TimePanel } from "@/components/matter/time-panel";
 import { CASE_STATUSES, CASE_TYPES, COURTS } from "@/lib/constants";
+import { relLabel } from "@/lib/deadlines";
 import {
   fileSize,
   fmtDate,
   fmtTime,
   money,
-  relDays,
   todayISO,
 } from "@/lib/format";
+import { useLang, useT } from "@/lib/i18n";
 import { RouteLink } from "@/lib/router";
 import { useDB } from "@/lib/store";
 import type { CaseStatus, LegalCase } from "@/lib/types";
@@ -48,29 +53,46 @@ import { LegalDocuments } from "./legal-documents";
 const TABS = [
   { value: "overview", label: "Overview" },
   { value: "calendar", label: "Calendar" },
+  { value: "hearings", label: "Hearings" },
   { value: "todo", label: "To-do" },
   { value: "board", label: "Board" },
   { value: "documents", label: "Documents" },
+  { value: "time", label: "Time & expenses" },
   { value: "billing", label: "Billing" },
   { value: "legal", label: "Legal documents" },
 ];
 
 export function CaseDetailView({ id }: { id: string }) {
+  const t = useT();
+  const { lang } = useLang();
   const { legalCase, client, patch, log, can } = useDB();
   const c = legalCase(id);
   const [tab, setTab] = useState("overview");
   const [editing, setEditing] = useState(false);
+  const canBilling = can("billing.view");
+  const tabs = TABS.filter((x) => x.value !== "billing" || canBilling);
+
+  // Other panels (for example Time & expenses) can ask to open a tab:
+  // window.dispatchEvent(new CustomEvent("sala:tab", { detail: { tab: "billing" } }))
+  useEffect(() => {
+    const onTab = (e: Event) => {
+      const next = (e as CustomEvent<{ tab?: string }>).detail?.tab;
+      if (next && TABS.some((x) => x.value === next && (x.value !== "billing" || canBilling))) setTab(next);
+    };
+    window.addEventListener("sala:tab", onTab);
+    return () => window.removeEventListener("sala:tab", onTab);
+  }, [canBilling]);
 
   if (!c) {
     return (
       <EmptyState
         icon={Briefcase}
-        title="Case not found"
-        description="It may have been removed, or the link is out of date."
+        title={t("Case not found")}
+        description={t("It may have been removed, or the link is out of date.")}
         action={
           <Button variant="outline" asChild>
             <RouteLink to="cases">
-              <ArrowLeft /> Back to cases
+              <ArrowLeft /> {t("Back to cases")}
             </RouteLink>
           </Button>
         }
@@ -80,7 +102,8 @@ export function CaseDetailView({ id }: { id: string }) {
   }
 
   const cl = client(c.clientId);
-  const type = CASE_TYPES.find((t) => t.value === c.type);
+  const type = CASE_TYPES.find((ct) => ct.value === c.type);
+  const courtMeta = COURTS.find((x) => x.name === c.court);
 
   const setStatus = (status: CaseStatus) => {
     if (status === c.status) return;
@@ -95,7 +118,7 @@ export function CaseDetailView({ id }: { id: string }) {
           to="cases"
           className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
         >
-          <ArrowLeft className="size-4" /> Cases
+          <ArrowLeft className="size-4" /> {t("Cases")}
         </RouteLink>
       </div>
 
@@ -106,21 +129,25 @@ export function CaseDetailView({ id }: { id: string }) {
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="font-mono text-muted-foreground">{c.ref}</span>
                 <Badge variant="secondary">
-                  {c.type}
-                  {type && (
+                  {t(c.type)}
+                  {type && lang === "en" && (
                     <span className="font-khmer font-normal text-muted-foreground">
                       {type.kh}
                     </span>
                   )}
                 </Badge>
-                <PriorityDot priority={c.priority} withLabel />
+                <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <PriorityDot priority={c.priority} />
+                  {t(c.priority)}
+                </span>
               </div>
               <h1 className="text-2xl font-semibold tracking-tight text-balance sm:text-3xl">
                 {c.title}
               </h1>
               <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-muted-foreground">
                 <span className="inline-flex items-center gap-1.5">
-                  <Gavel className="size-4" /> {c.court}
+                  <Gavel className="size-4" />{" "}
+                  {lang === "km" && courtMeta ? <span className="font-khmer">{courtMeta.kh}</span> : c.court}
                 </span>
                 {c.courtCaseNo && (
                   <span className="inline-flex items-center gap-1.5">
@@ -128,8 +155,8 @@ export function CaseDetailView({ id }: { id: string }) {
                   </span>
                 )}
                 <span className="inline-flex items-center gap-1.5">
-                  <CalendarDays className="size-4" /> Opened{" "}
-                  {fmtDate(c.openedAt)}
+                  <CalendarDays className="size-4" />{" "}
+                  {t("Opened {date}", { date: fmtDate(c.openedAt) })}
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -137,25 +164,25 @@ export function CaseDetailView({ id }: { id: string }) {
                   value={c.status}
                   onValueChange={(v) => setStatus(v as CaseStatus)}
                 >
-                  <SelectTrigger className="w-[190px]" aria-label="Case status">
+                  <SelectTrigger className="min-w-[190px]" aria-label={t("Case status")}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     {CASE_STATUSES.map((s) => (
                       <SelectItem key={s} value={s}>
-                        {s}
+                        {t(s)}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
                 <Button variant="outline" onClick={() => setEditing(true)}>
-                  <Pencil /> Edit details
+                  <Pencil /> {t("Edit details")}
                 </Button>
               </div>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2 xl:w-[420px]">
-              <PeopleCard title="Client">
+              <PeopleCard title={t("Client")}>
                 {cl ? (
                   <RouteLink
                     to={`client-${cl.id}`}
@@ -172,13 +199,13 @@ export function CaseDetailView({ id }: { id: string }) {
                         </span>
                       )}
                       <span className="block text-xs text-muted-foreground">
-                        {c.clientRole}
+                        {t(c.clientRole)}
                       </span>
                     </span>
                   </RouteLink>
                 ) : (
                   <p className="text-sm text-muted-foreground">
-                    No client linked
+                    {t("No client linked")}
                   </p>
                 )}
                 {cl?.phone && (
@@ -188,7 +215,7 @@ export function CaseDetailView({ id }: { id: string }) {
                 )}
               </PeopleCard>
               <PeopleCard
-                title={c.lawyerIds.length === 1 ? "Lawyer" : "Lawyers"}
+                title={c.lawyerIds.length === 1 ? t("Lawyer") : t("Lawyers")}
               >
                 <LawyerList ids={c.lawyerIds} />
               </PeopleCard>
@@ -201,11 +228,9 @@ export function CaseDetailView({ id }: { id: string }) {
         <Tabs value={tab} onValueChange={setTab} className="gap-4">
           <div className="-mx-1 overflow-x-auto px-1 pb-1">
             <TabsList className="w-max">
-              {TABS.filter(
-                (t) => t.value !== "billing" || can("billing.view"),
-              ).map((t) => (
-                <TabsTrigger key={t.value} value={t.value}>
-                  {t.label}
+              {tabs.map((x) => (
+                <TabsTrigger key={x.value} value={x.value}>
+                  {t(x.label)}
                 </TabsTrigger>
               ))}
             </TabsList>
@@ -215,6 +240,12 @@ export function CaseDetailView({ id }: { id: string }) {
           </TabsContent>
           <TabsContent value="calendar">
             <EventCalendar parentType="case" parentId={c.id} showTasks />
+          </TabsContent>
+          <TabsContent value="hearings">
+            <HearingLog caseId={c.id} />
+          </TabsContent>
+          <TabsContent value="time">
+            <TimePanel parentType="case" parentId={c.id} />
           </TabsContent>
           <TabsContent value="todo">
             <TaskList
@@ -226,10 +257,11 @@ export function CaseDetailView({ id }: { id: string }) {
           <TabsContent value="board">
             <KanbanBoard parentType="case" parentId={c.id} />
           </TabsContent>
-          <TabsContent value="documents">
+          <TabsContent value="documents" className="grid gap-6">
+            <DocChecklist parentType="case" parentId={c.id} />
             <DocumentsPanel parentType="case" parentId={c.id} />
           </TabsContent>
-          {can("billing.view") && (
+          {canBilling && (
             <TabsContent value="billing">
               <BillingPanel
                 parentType="case"
@@ -268,12 +300,13 @@ function PeopleCard({
 }
 
 function LawyerList({ ids }: { ids: string[] }) {
+  const t = useT();
   const { staff } = useDB();
   const people = ids
     .map((i) => staff(i))
     .filter((s): s is NonNullable<typeof s> => !!s);
   if (!people.length)
-    return <p className="text-sm text-muted-foreground">No lawyer assigned</p>;
+    return <p className="text-sm text-muted-foreground">{t("No lawyer assigned")}</p>;
   return (
     <ul className="grid gap-2">
       {people.slice(0, 3).map((s) => (
@@ -285,7 +318,7 @@ function LawyerList({ ids }: { ids: string[] }) {
                 {s.name}
               </span>
               <span className="block truncate text-xs text-muted-foreground">
-                {s.role}
+                {t(s.role)}
               </span>
             </span>
           </RouteLink>
@@ -293,7 +326,7 @@ function LawyerList({ ids }: { ids: string[] }) {
       ))}
       {people.length > 3 && (
         <li className="text-xs text-muted-foreground">
-          +{people.length - 3} more
+          {t("+{n} more", { n: people.length - 3 })}
         </li>
       )}
     </ul>
@@ -309,12 +342,14 @@ function Overview({
   onTab: (t: string) => void;
   onEdit: () => void;
 }) {
+  const t = useT();
+  const { lang } = useLang();
   const { db } = useDB();
   const court = COURTS.find((x) => x.name === c.court);
   const tasks = db.tasks.filter(
-    (t) => t.parentType === "case" && t.parentId === c.id,
+    (k) => k.parentType === "case" && k.parentId === c.id,
   );
-  const done = tasks.filter((t) => t.status === "done").length;
+  const done = tasks.filter((k) => k.status === "done").length;
   const today = todayISO();
   const events = useMemo(
     () =>
@@ -338,36 +373,41 @@ function Overview({
     <div className="grid gap-4 lg:grid-cols-3">
       <Card className="lg:col-span-2">
         <CardHeader className="flex flex-row items-center justify-between">
-          <CardTitle>What the case is about</CardTitle>
+          <CardTitle>{t("What the case is about")}</CardTitle>
           <Button variant="ghost" size="sm" onClick={onEdit}>
-            <Pencil /> Edit details
+            <Pencil /> {t("Edit details")}
           </Button>
         </CardHeader>
         <CardContent className="grid gap-6">
           <p className="text-sm leading-relaxed whitespace-pre-line">
-            {c.summary || "No summary yet."}
+            {c.summary || t("No summary yet.")}
           </p>
           <dl className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            <KV label="Court or forum">
-              {c.court}
-              {court && (
+            <KV label={t("Court or forum")}>
+              {lang === "km" && court ? <span className="font-khmer">{court.kh}</span> : c.court}
+              {court && lang === "en" && (
                 <span className="block font-khmer text-xs font-normal text-muted-foreground">
                   {court.kh}
                 </span>
               )}
+              {court && lang === "km" && (
+                <span className="block text-xs font-normal text-muted-foreground">
+                  {c.court}
+                </span>
+              )}
             </KV>
-            <KV label="Court case number">{c.courtCaseNo}</KV>
-            <KV label="Judge">{c.judge}</KV>
-            <KV label="Opposing party">{c.opposingParty}</KV>
-            <KV label="Opposing counsel">{c.opposingCounsel}</KV>
-            <KV label="Claim value">
+            <KV label={t("Court case number")}>{c.courtCaseNo}</KV>
+            <KV label={t("Judge")}>{c.judge}</KV>
+            <KV label={t("Opposing party")}>{c.opposingParty}</KV>
+            <KV label={t("Opposing counsel")}>{c.opposingCounsel}</KV>
+            <KV label={t("Claim value")}>
               {c.claimValue
                 ? money(c.claimValue, c.claimCurrency ?? "USD")
                 : ""}
             </KV>
-            <KV label="Client's role">{c.clientRole}</KV>
-            <KV label="Opened">{fmtDate(c.openedAt)}</KV>
-            <KV label="Status">{c.status}</KV>
+            <KV label={t("Client's role")}>{t(c.clientRole)}</KV>
+            <KV label={t("Opened")}>{fmtDate(c.openedAt)}</KV>
+            <KV label={t("Status")}>{t(c.status)}</KV>
           </dl>
         </CardContent>
       </Card>
@@ -375,10 +415,10 @@ function Overview({
       <div className="grid content-start gap-4">
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center justify-between">
-              Tasks
+            <CardTitle className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              {t("Tasks")}
               <span className="text-sm font-normal text-muted-foreground">
-                {done} of {tasks.length} done
+                {t("{done} of {total} done", { done, total: tasks.length })}
               </span>
             </CardTitle>
           </CardHeader>
@@ -390,19 +430,19 @@ function Overview({
               className="w-fit"
               onClick={() => onTab("board")}
             >
-              Open the board
+              {t("Open the board")}
             </Button>
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader>
-            <CardTitle>Coming up</CardTitle>
+            <CardTitle>{t("Coming up")}</CardTitle>
           </CardHeader>
           <CardContent>
             {events.length === 0 ? (
               <p className="text-sm text-muted-foreground">
-                Nothing scheduled.
+                {t("Nothing scheduled.")}
               </p>
             ) : (
               <ul className="grid gap-3">
@@ -425,9 +465,9 @@ function Overview({
                             EVENT_TONE[e.kind],
                           )}
                         >
-                          {e.kind}
+                          {t(e.kind)}
                         </span>
-                        {e.time && fmtTime(e.time)} · {relDays(e.date)}
+                        {e.time && fmtTime(e.time)} · {relLabel(e.date, t)}
                       </p>
                     </div>
                   </li>
@@ -440,19 +480,19 @@ function Overview({
               className="mt-2 px-0"
               onClick={() => onTab("calendar")}
             >
-              Open the calendar
+              {t("Open the calendar")}
             </Button>
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader>
-            <CardTitle>Recent documents</CardTitle>
+            <CardTitle>{t("Recent documents")}</CardTitle>
           </CardHeader>
           <CardContent>
             {docs.length === 0 ? (
               <p className="text-sm text-muted-foreground">
-                No files uploaded yet.
+                {t("No files uploaded yet.")}
               </p>
             ) : (
               <ul className="grid gap-2">
@@ -473,10 +513,12 @@ function Overview({
               className="mt-2 px-0"
               onClick={() => onTab("documents")}
             >
-              All documents
+              {t("All documents")}
             </Button>
           </CardContent>
         </Card>
+
+        <LinkedLaws parentType="case" parentId={c.id} />
       </div>
     </div>
   );

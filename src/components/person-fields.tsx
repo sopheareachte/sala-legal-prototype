@@ -5,6 +5,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { Field } from "@/components/common";
 import type { IdType } from "@/lib/types";
+import { useT } from "@/lib/i18n";
 
 export interface PersonValue {
   name: string;
@@ -29,11 +30,12 @@ export function PersonFields<T extends PersonValue>({
   idPrefix: string;
   nameLabel?: string;
 }) {
+  const t = useT();
   const set = <K extends keyof PersonValue>(k: K, v: PersonValue[K]) => onChange({ ...value, [k]: v });
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       <Field label={nameLabel} htmlFor={`${idPrefix}-name`} className="sm:col-span-2">
-        <Input id={`${idPrefix}-name`} value={value.name} onChange={(e) => set("name", e.target.value)} placeholder="e.g. Sok Dara" />
+        <Input id={`${idPrefix}-name`} value={value.name} onChange={(e) => set("name", e.target.value)} placeholder={t("e.g. {example}", { example: "Sok Dara" })} />
       </Field>
       <Field label="ID document">
         <Select value={value.idType} onValueChange={(v) => set("idType", v as IdType)}>
@@ -41,8 +43,8 @@ export function PersonFields<T extends PersonValue>({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="National ID">Khmer national ID card</SelectItem>
-            <SelectItem value="Passport">Passport</SelectItem>
+            <SelectItem value="National ID">{t("Khmer national ID card")}</SelectItem>
+            <SelectItem value="Passport">{t("Passport")}</SelectItem>
           </SelectContent>
         </Select>
       </Field>
@@ -51,7 +53,7 @@ export function PersonFields<T extends PersonValue>({
           id={`${idPrefix}-id`}
           value={value.idNumber}
           onChange={(e) => set("idNumber", e.target.value)}
-          placeholder={value.idType === "Passport" ? "e.g. N01234567" : "9 digits, e.g. 010245781"}
+          placeholder={value.idType === "Passport" ? t("e.g. {example}", { example: "N01234567" }) : t("9 digits, e.g. {example}", { example: "010245781" })}
         />
       </Field>
       <Field label="Date of birth" htmlFor={`${idPrefix}-dob`}>
@@ -66,7 +68,7 @@ export function PersonFields<T extends PersonValue>({
           rows={2}
           value={value.address}
           onChange={(e) => set("address", e.target.value)}
-          placeholder="No. 45, Street 240, Sangkat Chey Chumneah, Khan Daun Penh, Phnom Penh"
+          placeholder={t("No. 45, Street 240, Sangkat Chey Chumneah, Khan Daun Penh, Phnom Penh")}
         />
       </Field>
     </div>

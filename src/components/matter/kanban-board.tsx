@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input";
 import { PersonAvatar, PriorityDot } from "@/components/common";
 import { TASK_COLUMNS } from "@/lib/constants";
 import { fmtDate, isOverdue, todayISO, uid } from "@/lib/format";
+import { useT } from "@/lib/i18n";
 import { useDB } from "@/lib/store";
 import type { Task, TaskStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -34,9 +35,10 @@ const COLUMN_TONE: Record<TaskStatus, string> = {
 
 /** Kanban board of tasks. Drag a card to move it between stages. */
 export function KanbanBoard({ parentType, parentId }: { parentType?: "case" | "contract"; parentId?: string }) {
+  const t = useT();
   const { db, patch, upsert, log, legalCase, contract } = useDB();
   const tasks = useMemo(
-    () => db.tasks.filter((t) => !parentId || (t.parentType === parentType && t.parentId === parentId)),
+    () => db.tasks.filter((k) => !parentId || (k.parentType === parentType && k.parentId === parentId)),
     [db.tasks, parentId, parentType]
   );
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -46,16 +48,16 @@ export function KanbanBoard({ parentType, parentId }: { parentType?: "case" | "c
   const onDragEnd = (e: DragEndEvent) => {
     setActiveId(null);
     const to = e.over?.id as TaskStatus | undefined;
-    const task = tasks.find((t) => t.id === e.active.id);
+    const task = tasks.find((k) => k.id === e.active.id);
     if (!to || !task || task.status === to) return;
     patch("tasks", task.id, { status: to });
     const label = TASK_COLUMNS.find((c) => c.id === to)?.title;
     log(`"${task.title}" moved to ${label}`, "task", parentId ? `${parentType}-${parentId}` : undefined);
-    toast(`Moved to ${label}`);
+    if (label) toast(t("Moved to {column}", { column: t(label) }));
   };
 
-  const active = tasks.find((t) => t.id === activeId);
-  const parentRef = (t: Task) => (t.parentType === "case" ? legalCase(t.parentId)?.ref : t.parentType === "contract" ? contract(t.parentId)?.ref : undefined);
+  const active = tasks.find((k) => k.id === activeId);
+  const parentRef = (k: Task) => (k.parentType === "case" ? legalCase(k.parentId)?.ref : k.parentType === "contract" ? contract(k.parentId)?.ref : undefined);
 
   return (
     <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setActiveId(null)}>
@@ -64,8 +66,8 @@ export function KanbanBoard({ parentType, parentId }: { parentType?: "case" | "c
           <Column
             key={col.id}
             id={col.id}
-            title={col.title}
-            tasks={tasks.filter((t) => t.status === col.id)}
+            title={t(col.title)}
+            tasks={tasks.filter((k) => k.status === col.id)}
             parentRef={!parentId ? parentRef : undefined}
             onAdd={(title) => {
               upsert("tasks", {
@@ -101,6 +103,7 @@ function Column({
   onAdd: (title: string) => void;
   parentRef?: (t: Task) => string | undefined;
 }) {
+  const t = useT();
   const { setNodeRef, isOver } = useDroppable({ id });
   const [adding, setAdding] = useState(false);
   const [text, setText] = useState("");
@@ -113,14 +116,14 @@ function Column({
       )}
     >
       <div className="flex items-center justify-between px-1.5 py-1">
-        <div className="flex items-center gap-2 text-sm font-medium">
+        <div className="flex min-w-0 items-center gap-2 text-sm font-medium">
           <span className={cn("size-2 rounded-full", COLUMN_TONE[id])} />
           {title}
           <Badge variant="secondary" className="h-5 px-1.5 text-[11px]">
             {tasks.length}
           </Badge>
         </div>
-        <Button variant="ghost" size="icon-sm" onClick={() => setAdding(true)} aria-label={`Add card to ${title}`}>
+        <Button variant="ghost" size="icon-sm" onClick={() => setAdding(true)} aria-label={t("Add card to {column}", { column: title })}>
           <Plus />
         </Button>
       </div>
@@ -134,13 +137,13 @@ function Column({
               setAdding(false);
             }}
           >
-            <Input autoFocus value={text} onChange={(e) => setText(e.target.value)} onBlur={() => !text && setAdding(false)} placeholder="Card title, press Enter" className="bg-background" />
+            <Input autoFocus value={text} onChange={(e) => setText(e.target.value)} onBlur={() => !text && setAdding(false)} placeholder={t("Card title, press Enter")} className="bg-background" />
           </form>
         )}
-        {tasks.map((t) => (
-          <DraggableCard key={t.id} task={t} parentRef={parentRef?.(t)} />
+        {tasks.map((k) => (
+          <DraggableCard key={k.id} task={k} parentRef={parentRef?.(k)} />
         ))}
-        {tasks.length === 0 && !adding && <p className="py-6 text-center text-xs text-muted-foreground">Drop cards here</p>}
+        {tasks.length === 0 && !adding && <p className="py-6 text-center text-xs text-muted-foreground">{t("Drop cards here")}</p>}
       </div>
     </div>
   );
@@ -156,6 +159,7 @@ function DraggableCard({ task, parentRef }: { task: Task; parentRef?: string }) 
 }
 
 function Card({ task, dragging, parentRef }: { task: Task; dragging?: boolean; parentRef?: string }) {
+  const t = useT();
   const { staff } = useDB();
   const who = staff(task.assigneeId);
   const late = task.status !== "done" && isOverdue(task.due);
@@ -172,7 +176,10 @@ function Card({ task, dragging, parentRef }: { task: Task; dragging?: boolean; p
       </div>
       <div className="mt-3 flex items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <PriorityDot priority={task.priority} withLabel />
+          <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+            <PriorityDot priority={task.priority} />
+            {t(task.priority)}
+          </span>
           {task.due && (
             <span className={cn("inline-flex items-center gap-1 text-xs text-muted-foreground", late && "text-destructive")}>
               <CalendarClock className="size-3.5" />

@@ -14,9 +14,11 @@ import type {
   Invoice,
   ShareChannel,
   LegalCase,
+  Reminder,
   Staff,
   StaffRole,
 } from "./types";
+import { findConflicts, type ConflictMatch, type ConflictQuery } from "./conflicts";
 import { buildSeed, DB_VERSION } from "./mock-data";
 import { CASE_TYPES, CONTRACT_TYPES } from "./constants";
 import { uid } from "./format";
@@ -55,6 +57,12 @@ interface Store {
   /** True while a partner is previewing another access level. */
   previewing: boolean;
   setPreviewAccess: (level?: AccessLevel) => void;
+  /** Changes the signed-in person's own interface language or Telegram handle. */
+  updateMe: (p: Partial<Pick<Staff, "uiLang" | "telegram">>) => void;
+  /** Replaces the Telegram reminder outbox in one write (no audit entry per reminder). */
+  replaceReminders: (list: Reminder[]) => boolean;
+  /** Runs a conflict check against every record in the firm, not only those the signed-in person can see. */
+  checkConflicts: (q: ConflictQuery) => ConflictMatch[];
   can: (p: Permission) => boolean;
   /** Checks a permission and, when it is missing, explains why and records the attempt. */
   guard: (p: Permission, what: string) => boolean;
@@ -107,9 +115,18 @@ const ENTITY: Record<Collection, string> = {
   invoices: "Invoice",
   drafts: "Legal document",
   activity: "Activity",
+  time: "Time or expense",
+  laws: "Law",
+  docRequests: "Document request",
+  consultations: "Consultation",
+  reminders: "Reminder",
 };
 
 function labelOf(c: Collection, x: Record<string, unknown>): string {
+  if (c === "reminders") return `${x.kind} reminder to ${x.toName}`;
+  if (c === "laws") return String(x.shortName ?? x.title ?? x.id);
+  if (c === "docRequests") return String(x.label ?? x.id);
+  if (c === "time") return `${x.kind === "Expense" ? "Expense" : "Time"}: ${x.description ?? ""}`;
   const v = x.ref ?? x.number ?? x.title ?? x.name ?? x.id;
   return String(v ?? "");
 }
@@ -125,6 +142,9 @@ function linkOf(c: Collection, x: Record<string, unknown>): string | undefined {
   const pid = x.parentId as string | undefined;
   if (pt && pid && (pt === "case" || pt === "contract" || pt === "client")) return `${pt}-${pid}`;
   if (c === "events") return "calendar";
+  if (c === "consultations") return "intake";
+  if (c === "reminders") return "reminders";
+  if (c === "laws") return `law-${id}`;
   return undefined;
 }
 
@@ -224,6 +244,16 @@ function needs(c: Collection, op: "create" | "update" | "delete"): Permission | 
       return "calendar.edit";
     case "staff":
       return "team.manage";
+    case "time":
+      return "matters.edit";
+    case "consultations":
+      return op === "delete" ? "clients.delete" : "clients.edit";
+    case "reminders":
+      return "calendar.edit";
+    case "laws":
+      return "library.edit";
+    case "docRequests":
+      return "matters.edit";
     default:
       return null;
   }
@@ -262,6 +292,9 @@ export function scopeDB(db: DB, me: Staff, access: AccessLevel): DB {
     events: db.events.filter(onVisible),
     docs: db.docs.filter(onVisible),
     drafts: db.drafts.filter(onVisible),
+    time: db.time.filter((t) => vis.has(t.parentId)),
+    docRequests: db.docRequests.filter((d) => vis.has(d.parentId)),
+    reminders: db.reminders.filter((r) => r.toId === me.id || (r.link ? !/^(case|contract)-/.test(r.link) || vis.has(r.link.replace(/^(case|contract)-/, "")) : true)),
     activity: db.activity.filter((a) => a.actorId === me.id || !a.link || !/^(case|contract)-/.test(a.link) || vis.has(a.link.replace(/^(case|contract)-/, ""))),
   };
 }
@@ -317,6 +350,64 @@ function migrateV5(parsed: DB): DB {
   return { ...parsed, version: DB_VERSION, cases, invoices, audit };
 }
 
+function migrateV6(parsed: DB): DB {
+  // v6 had no payments, time entries, hearing outcomes, consultations, reminders, contract versions or interface language.
+  const seed = buildSeed();
+  const seedInv = new Map(seed.invoices.map((i) => [i.id, i]));
+  const invoices = parsed.invoices.map((inv) => {
+    if (inv.payments) return inv;
+    const s = seedInv.get(inv.id);
+    if (s?.payments && s.status === inv.status) return { ...inv, payments: s.payments, schedule: s.schedule };
+    if (inv.status === "Paid" && inv.receiptNumber) {
+      const total = inv.items.reduce((a, li) => a + li.qty * li.rate, 0) * (inv.vat ? 1.1 : 1);
+      return { ...inv, payments: [{ id: uid("pay"), amount: Math.round(total * 100) / 100, date: inv.paidAt ?? inv.issueDate, method: inv.paymentMethod ?? "Cash", receiptNumber: inv.receiptNumber }] };
+    }
+    return inv;
+  });
+  for (const s of seed.invoices) if (!invoices.some((i) => i.id === s.id || i.number === s.number)) invoices.push(s);
+  const seedEvents = new Map(seed.events.map((e) => [e.id, e]));
+  const events = parsed.events.map((e) => (!e.outcome && seedEvents.get(e.id)?.outcome ? { ...e, outcome: seedEvents.get(e.id)!.outcome } : e));
+  for (const e of seed.events) if (!events.some((x) => x.id === e.id)) events.push(e);
+  const seedStaff = new Map(seed.staff.map((x) => [x.id, x]));
+  const seedClients = new Map(seed.clients.map((x) => [x.id, x]));
+  const seedContracts = new Map(seed.contracts.map((x) => [x.id, x]));
+  const seedCases = new Map(seed.cases.map((x) => [x.id, x]));
+  return {
+    ...parsed,
+    version: DB_VERSION,
+    firm: {
+      ...parsed.firm,
+      deadlineRules: parsed.firm.deadlineRules ?? seed.firm.deadlineRules,
+      telegram: parsed.firm.telegram ?? seed.firm.telegram,
+      defaultHourlyRate: parsed.firm.defaultHourlyRate ?? seed.firm.defaultHourlyRate,
+    },
+    staff: parsed.staff.map((x) => ({ ...x, telegram: x.telegram ?? seedStaff.get(x.id)?.telegram, hourlyRate: x.hourlyRate ?? seedStaff.get(x.id)?.hourlyRate })),
+    clients: parsed.clients.map((x) => ({ ...x, telegram: x.telegram ?? seedClients.get(x.id)?.telegram })),
+    cases: parsed.cases.map((x) => ({ ...x, conflictCheck: x.conflictCheck ?? seedCases.get(x.id)?.conflictCheck })),
+    contracts: parsed.contracts.map((x) => ({ ...x, versions: x.versions ?? seedContracts.get(x.id)?.versions })),
+    invoices,
+    events,
+    time: parsed.time ?? seed.time,
+    consultations: parsed.consultations ?? seed.consultations,
+    reminders: parsed.reminders ?? seed.reminders,
+  };
+}
+
+function migrateV7(parsed: DB): DB {
+  // v7 had no law library or document checklists.
+  const seed = buildSeed();
+  const seedCases = new Map(seed.cases.map((x) => [x.id, x]));
+  const seedContracts = new Map(seed.contracts.map((x) => [x.id, x]));
+  return {
+    ...parsed,
+    version: DB_VERSION,
+    laws: parsed.laws ?? seed.laws,
+    docRequests: parsed.docRequests ?? seed.docRequests,
+    cases: parsed.cases.map((x) => ({ ...x, lawRefs: x.lawRefs ?? seedCases.get(x.id)?.lawRefs })),
+    contracts: parsed.contracts.map((x) => ({ ...x, lawRefs: x.lawRefs ?? seedContracts.get(x.id)?.lawRefs })),
+  };
+}
+
 function load(): DB {
   try {
     const raw = window.localStorage.getItem(KEY);
@@ -324,7 +415,9 @@ function load(): DB {
       let parsed = JSON.parse(raw) as DB;
       if (parsed.version === 3) parsed = { ...migrate(parsed), version: 4 };
       if (parsed.version === 4) parsed = { ...migrateV4(parsed), version: 5 };
-      if (parsed.version === 5) parsed = migrateV5(parsed);
+      if (parsed.version === 5) parsed = { ...migrateV5(parsed), version: 6 };
+      if (parsed.version === 6) parsed = { ...migrateV6(parsed), version: 7 };
+      if (parsed.version === 7) parsed = migrateV7(parsed);
       if (parsed.version === DB_VERSION) {
         // blob: URLs from an earlier visit no longer work
         parsed.docs = parsed.docs.map((d) => (d.url?.startsWith("blob:") ? { ...d, url: undefined } : d));
@@ -516,7 +609,8 @@ export function DBProvider({ children }: { children: React.ReactNode }) {
 
   const patch = useCallback(
     <C extends Collection>(c: C, id: string, p: Partial<Item<C>>) => {
-      const perm = needs(c, "update");
+      const onlyBilling = c === "time" && Object.keys(p).every((k) => k === "invoiceId");
+      const perm = onlyBilling ? "billing.create" : needs(c, "update");
       if (!allowed(perm)) {
         deny(`change ${ENTITY[c].toLowerCase()}s`, ENTITY[c], id);
         return false;
@@ -649,6 +743,23 @@ export function DBProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  /** Each person may change their own interface language, Telegram handle and hourly rate shown on their profile. */
+  const updateMe = useCallback((p: Partial<Pick<Staff, "uiLang" | "telegram">>) => {
+    setDb((s) => {
+      if (!s || !s.sessionUserId) return s;
+      return { ...s, staff: s.staff.map((x) => (x.id === s.sessionUserId ? { ...x, ...p } : x)) };
+    });
+  }, []);
+
+  const replaceReminders = useCallback(
+    (list: Reminder[]) => {
+      if (!allowed("calendar.edit")) return false;
+      setDb((s) => (s ? { ...s, reminders: list } : s));
+      return true;
+    },
+    [allowed]
+  );
+
   const signOut = useCallback(() => {
     setDb((s) => {
       if (!s) return s;
@@ -695,6 +806,9 @@ export function DBProvider({ children }: { children: React.ReactNode }) {
           invoiceLang: "km",
           docLang: "km-en",
           security: { require2fa: false, sessionHours: 12 },
+          defaultHourlyRate: 100,
+          deadlineRules: seed.firm.deadlineRules,
+          telegram: { ...seed.firm.telegram!, enabled: false, botName: "" },
         };
     const next: DB = input.sample
       ? { ...seed, firm, staff: [owner, ...seed.staff], sessionUserId: owner.id, audit: [...created, ...seed.audit] }
@@ -711,6 +825,11 @@ export function DBProvider({ children }: { children: React.ReactNode }) {
           invoices: [],
           drafts: [],
           activity: [],
+          time: [],
+          consultations: [],
+          reminders: [],
+          laws: seed.laws,
+          docRequests: [],
           audit: created,
           sessionUserId: owner.id,
         };
@@ -889,6 +1008,9 @@ export function DBProvider({ children }: { children: React.ReactNode }) {
       access,
       previewing: access !== realAccess,
       setPreviewAccess,
+      updateMe,
+      replaceReminders,
+      checkConflicts: (q) => findConflicts(all, q),
       can: (p) => levelCan(access, p),
       guard,
       updateFirm,
@@ -930,11 +1052,12 @@ export function DBProvider({ children }: { children: React.ReactNode }) {
         return `INV-${year}-${String(n).padStart(4, "0")}`;
       },
       nextReceiptNumber: () => {
-        const n = maxSeq(all.invoices.map((i) => i.receiptNumber ?? ""), new RegExp(`^RC-${year}-(\\d+)$`)) + 1;
+        const nums = all.invoices.flatMap((i) => [i.receiptNumber ?? "", ...(i.payments ?? []).map((p) => p.receiptNumber)]);
+        const n = maxSeq(nums, new RegExp(`^RC-${year}-(\\d+)$`)) + 1;
         return `RC-${year}-${String(n).padStart(4, "0")}`;
       },
     };
-  }, [db, session, access, realAccess, setPreviewAccess, guard, updateFirm, upsert, patch, remove, approveInvoice, returnInvoice, shareInvoice, log, audit, reset, signIn, signOut, signUp, invite, acceptInvite]);
+  }, [db, session, access, realAccess, setPreviewAccess, updateMe, replaceReminders, guard, updateFirm, upsert, patch, remove, approveInvoice, returnInvoice, shareInvoice, log, audit, reset, signIn, signOut, signUp, invite, acceptInvite]);
 
   if (!db) {
     return <div className="flex min-h-dvh items-center justify-center text-sm text-muted-foreground">Loading workspace…</div>;

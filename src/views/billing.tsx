@@ -7,7 +7,7 @@ import {
   FilePlus2,
   Receipt,
   Search,
-  } from "lucide-react";
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -50,51 +50,53 @@ import {
   InvoicePreviewDialog,
   InvoiceTable,
   PaymentDialog,
+  type InvoicePreview,
 } from "@/components/matter/billing";
 import {
   fmtDate,
-  invoiceTotals,
   money,
-  toUSD,
   todayISO,
   uid,
 } from "@/lib/format";
+import { useLang, useT } from "@/lib/i18n";
+import {
+  allPayments,
+  balanceUSD,
+  receivedInMonth,
+  statusFor,
+  totalUSD,
+} from "@/lib/payments";
 import { awaitingApproval, useDB } from "@/lib/store";
 import { needsApproval } from "@/lib/permissions";
 import type { Invoice } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
+const KH_MONTHS_SHORT = ["មករា", "កុម្ភៈ", "មីនា", "មេសា", "ឧសភា", "មិថុនា", "កក្កដា", "សីហា", "កញ្ញា", "តុលា", "វិច្ឆិកា", "ធ្នូ"];
+
 export function BillingView() {
+  const t = useT();
+  const { lang } = useLang();
   const { db, me, access, legalCase, contract, can, canApprove } = useDB();
   const rate = db.firm.khrRate;
-  const usd = (inv: Invoice) =>
-    toUSD(invoiceTotals(inv).total, inv.currency, rate);
 
   const [status, setStatus] = useState("all");
   const [currency, setCurrency] = useState("all");
   const [q, setQ] = useState("");
   const [editing, setEditing] = useState<Invoice | null>(null);
   const [paying, setPaying] = useState<Invoice | null>(null);
-  const [preview, setPreview] = useState<{
-    inv: Invoice;
-    mode: "invoice" | "receipt";
-  } | null>(null);
+  const [preview, setPreview] = useState<InvoicePreview | null>(null);
   const [picking, setPicking] = useState(false);
 
   const monthKey = format(new Date(), "yyyy-MM");
   const kpis = useMemo(() => {
-    const billed = db.invoices
-      .filter((i) => i.status !== "Draft" && i.issueDate.startsWith(monthKey))
-      .reduce((s, i) => s + usd(i), 0);
-    const collected = db.invoices
-      .filter((i) => i.status === "Paid" && i.paidAt?.startsWith(monthKey))
-      .reduce((s, i) => s + usd(i), 0);
-    const outstanding = db.invoices
-      .filter((i) => i.status === "Sent" || i.status === "Overdue")
-      .reduce((s, i) => s + usd(i), 0);
-    const overdue = db.invoices.filter((i) => i.status === "Overdue").length;
+    const issued = db.invoices.filter((i) => i.status !== "Draft");
+    const billed = issued
+      .filter((i) => i.issueDate.startsWith(monthKey))
+      .reduce((s, i) => s + totalUSD(i, rate), 0);
+    const collected = receivedInMonth(db.invoices, monthKey, rate);
+    const outstanding = issued.reduce((s, i) => s + balanceUSD(i, rate), 0);
+    const overdue = issued.filter((i) => statusFor(i) === "Overdue").length;
     return { billed, collected, outstanding, overdue };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [db.invoices, monthKey, rate]);
 
   const chart = useMemo(() => {
@@ -104,17 +106,15 @@ export function BillingView() {
     return months.map((m) => {
       const key = format(m, "yyyy-MM");
       return {
-        label: format(m, "MMM"),
+        key,
+        label: lang === "km" ? KH_MONTHS_SHORT[m.getMonth()] : format(m, "MMM"),
         billed: db.invoices
           .filter((i) => i.status !== "Draft" && i.issueDate.startsWith(key))
-          .reduce((s, i) => s + usd(i), 0),
-        collected: db.invoices
-          .filter((i) => i.status === "Paid" && i.paidAt?.startsWith(key))
-          .reduce((s, i) => s + usd(i), 0),
+          .reduce((s, i) => s + totalUSD(i, rate), 0),
+        collected: receivedInMonth(db.invoices, key, rate),
       };
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [db.invoices, rate]);
+  }, [db.invoices, rate, lang]);
   const max = Math.max(1, ...chart.flatMap((c) => [c.billed, c.collected]));
 
   const matterLabel = (inv: Invoice) =>
@@ -129,7 +129,11 @@ export function BillingView() {
   const returnedMine = mineWaiting.filter((i) => i.approval?.state === "returned");
   const matchStatus = (i: Invoice) =>
     status === "all" ||
-    (status === "approval" ? i.approval?.state === "pending" : status === "returned" ? i.approval?.state === "returned" : i.status === status);
+    (status === "approval"
+      ? i.approval?.state === "pending"
+      : status === "returned"
+        ? i.approval?.state === "returned"
+        : statusFor(i) === status);
   const invoices = db.invoices
     .filter(matchStatus)
     .filter((i) => currency === "all" || i.currency === currency)
@@ -139,43 +143,26 @@ export function BillingView() {
       ),
     )
     .sort((a, b) => b.issueDate.localeCompare(a.issueDate));
-  const receipts = db.invoices
-    .filter((i) => i.status === "Paid" && i.receiptNumber)
-    .sort((a, b) => (b.paidAt ?? "").localeCompare(a.paidAt ?? ""));
+  // One receipt per payment, so an invoice paid in parts has several.
+  const receipts = allPayments(db.invoices);
 
   const stats = [
-    {
-      label: "Billed this month",
-      value: kpis.billed,
-      money: true,
-    },
-    {
-      label: "Collected this month",
-      value: kpis.collected,
-      money: true,
-    },
-    {
-      label: "Outstanding",
-      value: kpis.outstanding,
-      money: true,
-    },
-    {
-      label: "Overdue invoices",
-      value: kpis.overdue,
-      money: false,
-    },
+    { label: t("Billed this month"), value: kpis.billed, money: true },
+    { label: t("Collected this month"), value: kpis.collected, money: true },
+    { label: t("Outstanding"), value: kpis.outstanding, money: true },
+    { label: t("Overdue invoices"), value: kpis.overdue, money: false },
   ];
 
   return (
     <div>
       <PageHeader
-        title="Billing"
-        kh="វិក្កយបត្រ"
-        description="Every invoice and receipt across cases and contracts. Totals are shown in US dollars, with riel converted at the firm's rate."
+        title={t("Billing")}
+        kh={lang === "en" ? "វិក្កយបត្រ" : undefined}
+        description={t("Every invoice and receipt across cases and contracts. Totals are shown in US dollars, with riel converted at the firm's rate.")}
         actions={
           can("billing.create") && (
             <Button onClick={() => setPicking(true)}>
-              <FilePlus2 /> New invoice
+              <FilePlus2 /> {t("New invoice")}
             </Button>
           )
         }
@@ -209,21 +196,27 @@ export function BillingView() {
             {toApprove.length > 0 ? (
               <>
                 <p className="font-medium">
-                  {toApprove.length} {toApprove.length === 1 ? "invoice is" : "invoices are"} waiting for your approval
+                  {toApprove.length === 1
+                    ? t("1 invoice is waiting for your approval")
+                    : t("{n} invoices are waiting for your approval", { n: toApprove.length })}
                 </p>
                 <p className="text-muted-foreground">
-                  Drafted by an assistant or staff member. Preview each one, then approve it or send it back with a note.
+                  {t("Drafted by an assistant or staff member. Preview each one, then approve it or send it back with a note.")}
                 </p>
               </>
             ) : (
               <>
                 <p className="font-medium">
                   {returnedMine.length > 0
-                    ? `${returnedMine.length} of your ${returnedMine.length === 1 ? "invoices was" : "invoices were"} sent back for changes`
-                    : `${mineWaiting.length} of your ${mineWaiting.length === 1 ? "invoices is" : "invoices are"} with an attorney or partner`}
+                    ? returnedMine.length === 1
+                      ? t("1 of your invoices was sent back for changes")
+                      : t("{n} of your invoices were sent back for changes", { n: returnedMine.length })
+                    : mineWaiting.length === 1
+                      ? t("1 of your invoices is with an attorney or partner")
+                      : t("{n} of your invoices are with an attorney or partner", { n: mineWaiting.length })}
                 </p>
                 <p className="text-muted-foreground">
-                  You can download and send an invoice once it is approved. Returned invoices show the reason.
+                  {t("You can download and send an invoice once it is approved. Returned invoices show the reason.")}
                 </p>
               </>
             )}
@@ -234,7 +227,7 @@ export function BillingView() {
             className="w-fit"
             onClick={() => setStatus(toApprove.length > 0 ? "approval" : returnedMine.length > 0 ? "returned" : "approval")}
           >
-            Show {toApprove.length > 0 ? "them" : "mine"}
+            {toApprove.length > 0 ? t("Show them") : t("Show mine")}
           </Button>
         </div>
       )}
@@ -243,10 +236,10 @@ export function BillingView() {
         <Tabs defaultValue="invoices" className="min-w-0">
           <TabsList>
             <TabsTrigger value="invoices">
-              Invoices ({db.invoices.length})
+              {t("Invoices ({n})", { n: db.invoices.length })}
             </TabsTrigger>
             <TabsTrigger value="receipts">
-              Receipts ({receipts.length})
+              {t("Receipts ({n})", { n: receipts.length })}
             </TabsTrigger>
           </TabsList>
           <TabsContent value="invoices" className="grid gap-3">
@@ -257,37 +250,38 @@ export function BillingView() {
                   className="pl-8"
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
-                  placeholder="Search number, client or matter"
+                  placeholder={t("Search number, client or matter")}
+                  aria-label={t("Search invoices")}
                 />
               </div>
               <Select value={status} onValueChange={setStatus}>
-                <SelectTrigger className="sm:w-48">
+                <SelectTrigger className="sm:w-48" aria-label={t("Status")}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All statuses</SelectItem>
-                  <SelectItem value="approval">Waiting for approval</SelectItem>
-                  <SelectItem value="returned">Returned for changes</SelectItem>
-                  {["Draft", "Sent", "Paid", "Overdue"].map((s) => (
+                  <SelectItem value="all">{t("All statuses")}</SelectItem>
+                  <SelectItem value="approval">{t("Waiting for approval")}</SelectItem>
+                  <SelectItem value="returned">{t("Returned for changes")}</SelectItem>
+                  {["Draft", "Sent", "Partly paid", "Paid", "Overdue"].map((s) => (
                     <SelectItem key={s} value={s}>
-                      {s}
+                      {t(s)}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
               <Select value={currency} onValueChange={setCurrency}>
-                <SelectTrigger className="sm:w-32">
+                <SelectTrigger className="sm:w-36" aria-label={t("Currency")}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">USD and KHR</SelectItem>
-                  <SelectItem value="USD">USD only</SelectItem>
-                  <SelectItem value="KHR">KHR only</SelectItem>
+                  <SelectItem value="all">{t("USD and KHR")}</SelectItem>
+                  <SelectItem value="USD">{t("USD only")}</SelectItem>
+                  <SelectItem value="KHR">{t("KHR only")}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
             {invoices.length === 0 ? (
-              <EmptyState icon={Receipt} title="No invoices match" />
+              <EmptyState icon={Receipt} title={t("No invoices match")} />
             ) : (
               <InvoiceTable
                 invoices={invoices}
@@ -303,54 +297,62 @@ export function BillingView() {
             {receipts.length === 0 ? (
               <EmptyState
                 icon={Receipt}
-                title="No receipts yet"
-                description="A receipt is issued when you record a payment on an invoice."
+                title={t("No receipts yet")}
+                description={t("A receipt is issued each time you record a payment on an invoice.")}
               />
             ) : (
               <div className="rounded-lg border bg-card">
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Receipt</TableHead>
+                      <TableHead>{t("Receipt")}</TableHead>
                       <TableHead className="hidden @3xl:table-cell">
-                        Invoice
+                        {t("Invoice")}
                       </TableHead>
                       <TableHead className="hidden @xl:table-cell">
-                        Received from
+                        {t("Received from")}
                       </TableHead>
-                      <TableHead>Paid</TableHead>
+                      <TableHead>{t("Paid")}</TableHead>
                       <TableHead className="hidden @2xl:table-cell">
-                        Method
+                        {t("Method")}
                       </TableHead>
-                      <TableHead className="text-right">Amount</TableHead>
+                      <TableHead className="text-right">{t("Amount")}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {receipts.map((r) => (
+                    {receipts.map(({ inv, p }) => (
                       <TableRow
-                        key={r.id}
+                        key={p.id}
+                        tabIndex={0}
                         className="cursor-pointer"
-                        onClick={() => setPreview({ inv: r, mode: "receipt" })}
+                        onClick={() => setPreview({ inv, mode: "receipt", paymentId: p.id })}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setPreview({ inv, mode: "receipt", paymentId: p.id });
+                          }
+                        }}
                       >
-                        <TableCell className="font-mono text-xs">
-                          {r.receiptNumber}
+                        <TableCell>
+                          <span className="font-mono text-xs">{p.receiptNumber}</span>
+                          {p.deposit && (
+                            <Badge variant="outline" className="ml-1.5">
+                              {t("Deposit")}
+                            </Badge>
+                          )}
                         </TableCell>
                         <TableCell className="hidden font-mono text-xs text-muted-foreground @3xl:table-cell">
-                          {r.number}
+                          {inv.number}
                         </TableCell>
                         <TableCell className="hidden max-w-[200px] truncate @xl:table-cell">
-                          {r.billTo}
+                          {inv.billTo}
                         </TableCell>
-                        <TableCell>
-                          {r.paidAt ? fmtDate(r.paidAt) : "—"}
-                        </TableCell>
+                        <TableCell>{fmtDate(p.date)}</TableCell>
                         <TableCell className="hidden @2xl:table-cell">
-                          <Badge variant="outline">
-                            {r.paymentMethod ?? "—"}
-                          </Badge>
+                          <Badge variant="outline">{t(p.method)}</Badge>
                         </TableCell>
-                        <TableCell className="text-right font-medium">
-                          {money(invoiceTotals(r).total, r.currency)}
+                        <TableCell className="text-right font-medium tabular-nums">
+                          {money(p.amount, inv.currency)}
                         </TableCell>
                       </TableRow>
                     ))}
@@ -363,26 +365,26 @@ export function BillingView() {
 
         <Card className="h-fit">
           <CardHeader>
-            <CardTitle className="text-base">Billed and collected</CardTitle>
-            <CardDescription>Last 6 months, in USD</CardDescription>
+            <CardTitle className="text-base">{t("Billed and collected")}</CardTitle>
+            <CardDescription>{t("Last 6 months, in USD")}</CardDescription>
           </CardHeader>
           <CardContent>
             <div className="flex h-48 items-end gap-3">
               {chart.map((c) => (
                 <div
-                  key={c.label}
+                  key={c.key}
                   className="flex h-full flex-1 flex-col items-center gap-1.5"
                 >
                   <div className="flex w-full flex-1 items-end justify-center gap-1">
                     <div
                       className="w-3 rounded-t bg-primary/80"
                       style={{ height: `${(c.billed / max) * 100}%` }}
-                      title={`Billed ${money(c.billed, "USD")}`}
+                      title={`${t("Billed")} ${money(c.billed, "USD")}`}
                     />
                     <div
                       className="w-3 rounded-t bg-success"
                       style={{ height: `${(c.collected / max) * 100}%` }}
-                      title={`Collected ${money(c.collected, "USD")}`}
+                      title={`${t("Collected")} ${money(c.collected, "USD")}`}
                     />
                   </div>
                   <span className="text-xs text-muted-foreground">
@@ -393,10 +395,10 @@ export function BillingView() {
             </div>
             <div className="mt-4 flex gap-4 text-xs text-muted-foreground">
               <span className="inline-flex items-center gap-1.5">
-                <span className="size-2.5 rounded-sm bg-primary/80" /> Billed
+                <span className="size-2.5 rounded-sm bg-primary/80" /> {t("Billed")}
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="size-2.5 rounded-sm bg-success" /> Collected
+                <span className="size-2.5 rounded-sm bg-success" /> {t("Collected")}
               </span>
             </div>
             <p className="mt-3 text-xs text-muted-foreground">
@@ -412,7 +414,11 @@ export function BillingView() {
         onPick={setEditing}
       />
       <InvoiceEditorDialog invoice={editing} onClose={() => setEditing(null)} />
-      <PaymentDialog invoice={paying} onClose={() => setPaying(null)} />
+      <PaymentDialog
+        invoice={paying}
+        onClose={() => setPaying(null)}
+        onPaid={(inv, p) => setPreview({ inv, mode: "receipt", paymentId: p.id })}
+      />
       <InvoicePreviewDialog data={preview} onClose={() => setPreview(null)} />
     </div>
   );
@@ -427,6 +433,7 @@ function NewInvoicePicker({
   onOpenChange: (v: boolean) => void;
   onPick: (inv: Invoice) => void;
 }) {
+  const t = useT();
   const { db, client, nextInvoiceNumber } = useDB();
   const [value, setValue] = useState("");
   const start = () => {
@@ -460,20 +467,19 @@ function NewInvoicePicker({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>New invoice</DialogTitle>
+          <DialogTitle>{t("New invoice")}</DialogTitle>
           <DialogDescription>
-            Pick the case or contract this invoice is for. The client is filled
-            in from it.
+            {t("Pick the case or contract this invoice is for. The client is filled in from it.")}
           </DialogDescription>
         </DialogHeader>
-        <Field label="Case or contract">
+        <Field label={t("Case or contract")}>
           <Select value={value} onValueChange={setValue}>
-            <SelectTrigger className="w-full">
-              <SelectValue placeholder="Choose a matter" />
+            <SelectTrigger className="w-full" aria-label={t("Case or contract")}>
+              <SelectValue placeholder={t("Choose a matter")} />
             </SelectTrigger>
             <SelectContent>
               <SelectGroup>
-                <SelectLabel>Cases</SelectLabel>
+                <SelectLabel>{t("Cases")}</SelectLabel>
                 {db.cases.map((c) => (
                   <SelectItem key={c.id} value={`case:${c.id}`}>
                     {c.ref} · {c.title}
@@ -481,7 +487,7 @@ function NewInvoicePicker({
                 ))}
               </SelectGroup>
               <SelectGroup>
-                <SelectLabel>Contracts</SelectLabel>
+                <SelectLabel>{t("Contracts")}</SelectLabel>
                 {db.contracts.map((c) => (
                   <SelectItem key={c.id} value={`contract:${c.id}`}>
                     {c.ref} · {c.title}
@@ -493,13 +499,14 @@ function NewInvoicePicker({
         </Field>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button disabled={!value} onClick={start}>
-            Continue
+            {t("Continue")}
           </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
   );
 }
+

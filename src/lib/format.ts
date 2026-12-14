@@ -1,6 +1,13 @@
-import { differenceInCalendarDays, format, isValid, parseISO } from "date-fns";
+import { differenceInCalendarDays, format, isValid, parseISO, type Locale } from "date-fns";
+import { km } from "date-fns/locale";
 import type { Currency, Invoice } from "./types";
 import { VAT_RATE } from "./constants";
+import { currentLang, tNow } from "./i18n";
+
+/** date-fns locale for the interface language (Khmer month and weekday names, Latin digits). */
+export function dfLocale(): Locale | undefined {
+  return currentLang() === "km" ? km : undefined;
+}
 
 export function money(amount: number, currency: Currency = "USD") {
   if (currency === "KHR") {
@@ -25,27 +32,40 @@ export function d(iso?: string) {
   return isValid(dt) ? dt : null;
 }
 
+/** A date for the screen, in the interface language: "14 Dec 2026" or "14 ធ្នូ 2026". */
 export function fmtDate(iso?: string, pattern = "d MMM yyyy") {
+  const dt = d(iso);
+  return dt ? format(dt, pattern, { locale: dfLocale() }) : "—";
+}
+
+/** Always English ("14 Dec 2026"), whatever the interface language. For printed documents, stored text and messages. */
+export function fmtDateEn(iso?: string, pattern = "d MMM yyyy") {
   const dt = d(iso);
   return dt ? format(dt, pattern) : "—";
 }
 
+/** "9:30 AM", or in Khmer "9:30 ព្រឹក" / "2:00 រសៀល". */
 export function fmtTime(t?: string) {
   if (!t) return "";
   const [h, m] = t.split(":").map(Number);
-  const ampm = h >= 12 ? "PM" : "AM";
   const hh = h % 12 === 0 ? 12 : h % 12;
-  return `${hh}:${String(m).padStart(2, "0")} ${ampm}`;
+  const mm = String(m).padStart(2, "0");
+  if (currentLang() === "km") {
+    const part = h < 12 ? "ព្រឹក" : h === 12 ? "ថ្ងៃត្រង់" : h < 18 ? "រសៀល" : "យប់";
+    return `${hh}:${mm} ${part}`;
+  }
+  return `${hh}:${mm} ${h >= 12 ? "PM" : "AM"}`;
 }
 
+/** "Today", "Tomorrow", "In 3 days", "2 days ago" in the interface language. */
 export function relDays(iso?: string) {
   const dt = d(iso);
   if (!dt) return "";
   const n = differenceInCalendarDays(dt, new Date());
-  if (n === 0) return "Today";
-  if (n === 1) return "Tomorrow";
-  if (n === -1) return "Yesterday";
-  return n > 0 ? `In ${n} days` : `${-n} days ago`;
+  if (n === 0) return tNow("Today");
+  if (n === 1) return tNow("Tomorrow");
+  if (n === -1) return tNow("Yesterday");
+  return n > 0 ? tNow("In {n} days", { n }) : tNow("{n} days ago", { n: -n });
 }
 
 export function isOverdue(iso?: string) {

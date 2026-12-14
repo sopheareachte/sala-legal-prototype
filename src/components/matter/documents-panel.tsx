@@ -12,6 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { EmptyState } from "@/components/common";
 import { DOC_CATEGORIES } from "@/lib/constants";
 import { fileSize, fmtDate, todayISO, uid } from "@/lib/format";
+import { useT } from "@/lib/i18n";
 import { useDB } from "@/lib/store";
 import type { DocFile, ParentType } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -24,6 +25,7 @@ function DocIcon({ mime, className }: { mime: string; className?: string }) {
 
 /** Upload area and list of documents for a case, contract or client. Files stay in this browser tab. */
 export function DocumentsPanel({ parentType, parentId, defaultCategory = "Evidence" }: { parentType: ParentType; parentId: string; defaultCategory?: string }) {
+  const t = useT();
   const { db, upsert, remove, staff, me, log, can } = useDB();
   const docs = useMemo(() => db.docs.filter((d) => d.parentType === parentType && d.parentId === parentId), [db.docs, parentId, parentType]);
   const [category, setCategory] = useState(defaultCategory);
@@ -51,7 +53,11 @@ export function DocumentsPanel({ parentType, parentId, defaultCategory = "Eviden
       upsert("docs", doc);
     });
     log(`${files.length} document${files.length > 1 ? "s" : ""} uploaded`, "document", parentType === "client" ? "clients" : `${parentType}-${parentId}`);
-    toast.success(`${files.length} file${files.length > 1 ? "s" : ""} added to ${category}`);
+    toast.success(
+      files.length === 1
+        ? t("1 file added to {category}", { category: t(category) })
+        : t("{n} files added to {category}", { n: files.length, category: t(category) }),
+    );
   };
 
   const shown = docs
@@ -80,24 +86,24 @@ export function DocumentsPanel({ parentType, parentId, defaultCategory = "Eviden
       >
         <UploadCloud className="size-5 shrink-0 text-muted-foreground" />
         <div className="flex-1">
-          <p className="font-medium">Drop files here or browse</p>
-          <p className="text-sm text-muted-foreground">ID copies, land titles, evidence, court filings. PDF, images, Word.</p>
+          <p className="font-medium">{t("Drop files here or browse")}</p>
+          <p className="text-sm text-muted-foreground">{t("ID copies, land titles, evidence, court filings. PDF, images, Word.")}</p>
         </div>
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
           <Select value={category} onValueChange={setCategory}>
-            <SelectTrigger className="bg-background sm:w-40" aria-label="Category for new files">
+            <SelectTrigger className="bg-background sm:w-44" aria-label={t("Category for new files")}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {DOC_CATEGORIES.map((c) => (
                 <SelectItem key={c} value={c}>
-                  {c}
+                  {t(c)}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
           <Button onClick={() => input.current?.click()}>
-            <FileUp /> Upload
+            <FileUp /> {t("Upload")}
           </Button>
         </div>
         <input
@@ -113,18 +119,18 @@ export function DocumentsPanel({ parentType, parentId, defaultCategory = "Eviden
       </div>
 
       {docs.length === 0 ? (
-        <EmptyState icon={FileText} title="No documents yet" description="Uploaded files appear here, grouped by category." />
+        <EmptyState icon={FileText} title={t("No documents yet")} description={t("Uploaded files appear here, grouped by category.")} />
       ) : (
         <div className="rounded-lg border bg-card">
           <div className="flex flex-col gap-2 border-b p-3 sm:flex-row sm:items-center">
             <div className="relative flex-1">
               <Search className="absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
-              <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search documents" className="pl-8" />
+              <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Search documents")} className="pl-8" />
             </div>
             <div className="flex flex-wrap gap-1">
               {["all", ...cats].map((c) => (
                 <Button key={c} size="sm" variant={filter === c ? "secondary" : "ghost"} onClick={() => setFilter(c)}>
-                  {c === "all" ? `All (${docs.length})` : c}
+                  {c === "all" ? t("All ({n})", { n: docs.length }) : t(c)}
                 </Button>
               ))}
             </div>
@@ -132,11 +138,13 @@ export function DocumentsPanel({ parentType, parentId, defaultCategory = "Eviden
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Category</TableHead>
-                <TableHead className="hidden @3xl:table-cell">Size</TableHead>
-                <TableHead className="hidden @3xl:table-cell">Uploaded</TableHead>
-                <TableHead className="w-20" />
+                <TableHead>{t("Name")}</TableHead>
+                <TableHead>{t("Category")}</TableHead>
+                <TableHead className="hidden @3xl:table-cell">{t("Size")}</TableHead>
+                <TableHead className="hidden @3xl:table-cell">{t("Uploaded")}</TableHead>
+                <TableHead className="w-20">
+                  <span className="sr-only">{t("Actions")}</span>
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -149,7 +157,7 @@ export function DocumentsPanel({ parentType, parentId, defaultCategory = "Eviden
                     </button>
                   </TableCell>
                   <TableCell>
-                    <Badge variant="secondary">{d.category}</Badge>
+                    <Badge variant="secondary">{t(d.category)}</Badge>
                   </TableCell>
                   <TableCell className="hidden text-muted-foreground @3xl:table-cell">{fileSize(d.size)}</TableCell>
                   <TableCell className="hidden text-muted-foreground @3xl:table-cell">
@@ -157,7 +165,7 @@ export function DocumentsPanel({ parentType, parentId, defaultCategory = "Eviden
                   </TableCell>
                   <TableCell>
                     <div className="flex justify-end">
-                      <Button variant="ghost" size="icon-sm" onClick={() => setPreview(d)} aria-label="Preview">
+                      <Button variant="ghost" size="icon-sm" onClick={() => setPreview(d)} aria-label={t("Preview {name}", { name: d.name })}>
                         <Eye />
                       </Button>
                       {can("matters.delete") && (
@@ -165,9 +173,9 @@ export function DocumentsPanel({ parentType, parentId, defaultCategory = "Eviden
                           variant="ghost"
                           size="icon-sm"
                           onClick={() => {
-                            if (remove("docs", d.id)) toast(`${d.name} removed`, { action: { label: "Undo", onClick: () => upsert("docs", d) } });
+                            if (remove("docs", d.id)) toast(t("{name} removed", { name: d.name }), { action: { label: t("Undo"), onClick: () => upsert("docs", d) } });
                           }}
-                          aria-label={`Delete ${d.name}`}
+                          aria-label={t("Delete {name}", { name: d.name })}
                         >
                           <Trash2 />
                         </Button>
@@ -191,7 +199,8 @@ export function DocumentsPanel({ parentType, parentId, defaultCategory = "Eviden
                   <span className="truncate">{preview.name}</span>
                 </DialogTitle>
                 <DialogDescription>
-                  {preview.category} · {fileSize(preview.size)} · uploaded {fmtDate(preview.uploadedAt)} by {staff(preview.uploadedBy)?.name ?? "—"}
+                  {t(preview.category)} · {fileSize(preview.size)} ·{" "}
+                  {t("uploaded {date} by {name}", { date: fmtDate(preview.uploadedAt), name: staff(preview.uploadedBy)?.name ?? "—" })}
                 </DialogDescription>
               </DialogHeader>
               {preview.url && preview.mime.startsWith("image/") ? (
@@ -202,8 +211,8 @@ export function DocumentsPanel({ parentType, parentId, defaultCategory = "Eviden
                   <DocIcon mime={preview.mime} className="size-12" />
                   <p className="max-w-xs text-sm text-muted-foreground">
                     {preview.url
-                      ? "A full viewer for this file type comes with the real app."
-                      : "Sample file. In the real app the stored document opens here."}
+                      ? t("A full viewer for this file type comes with the real app.")
+                      : t("Sample file. In the real app the stored document opens here.")}
                   </p>
                 </div>
               )}

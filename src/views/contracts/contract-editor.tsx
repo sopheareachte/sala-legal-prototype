@@ -1,13 +1,16 @@
 "use client";
 
-import { useState } from "react";
-import { Copy, Eye, Pencil, RefreshCw, Save } from "lucide-react";
+import { useRef, useState } from "react";
+import { Copy, Eye, History, Pencil, RefreshCw, Save } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SampleNotice } from "@/components/common";
-import { DocEditor } from "@/components/matter/doc-editor";
+import { DocEditor, type DocEditorApi } from "@/components/matter/doc-editor";
+import { LawPanelButton, LawPanelLayout, useLawPanel } from "@/components/law-panel";
+import { SaveVersionDialog } from "@/components/matter/contract-versions";
+import { useT } from "@/lib/i18n";
 import { useDB } from "@/lib/store";
 import { fillTemplate, templateHtml, templatesFor, TEMPLATES } from "@/lib/templates";
 import type { Contract, DocLang } from "@/lib/types";
@@ -16,6 +19,8 @@ import { DOC_LANG_NAME, DocLangToggle } from "@/components/lang-toggle";
 /** Contract text: pick a template, fill it from the parties, then edit. */
 export function ContractEditor({ contract }: { contract: Contract }) {
   const { db, patch, log, can } = useDB();
+  const t = useT();
+  const [versioning, setVersioning] = useState(false);
   const options = templatesFor("contract", contract.type);
   const all = TEMPLATES.filter((t) => t.scope === "contract");
   const [templateId, setTemplateId] = useState(contract.templateId ?? options[0]?.id ?? all[0]?.id);
@@ -24,11 +29,14 @@ export function ContractEditor({ contract }: { contract: Contract }) {
   const [dirty, setDirty] = useState(false);
   const [lang, setLang] = useState<DocLang>(contract.lang ?? db.firm.docLang);
   const canEdit = can("matters.edit");
+  // Law library beside the text while editing.
+  const lawPanel = useLawPanel();
+  const editorApi = useRef<DocEditorApi | null>(null);
 
   const fill = (id = templateId, l = lang) => {
-    const t = TEMPLATES.find((x) => x.id === id);
-    if (!t) return;
-    const next = fillTemplate(templateHtml(t, l), {
+    const tpl = TEMPLATES.find((x) => x.id === id);
+    if (!tpl) return;
+    const next = fillTemplate(templateHtml(tpl, l), {
       firm: db.firm,
       contract,
       client: db.clients.find((c) => c.id === contract.clientId),
@@ -43,7 +51,7 @@ export function ContractEditor({ contract }: { contract: Contract }) {
     if (!patch("contracts", contract.id, { body: html, templateId, lang })) return;
     log(`Contract text of ${contract.ref} saved`, "contract", `contract-${contract.id}`);
     setDirty(false);
-    toast.success("Contract text saved");
+    toast.success(t("Contract text saved"));
   };
 
   const blanks = (html.match(/<mark>/g) ?? []).length;
@@ -58,16 +66,16 @@ export function ContractEditor({ contract }: { contract: Contract }) {
             onValueChange={(v) => {
               setTemplateId(v);
               fill(v);
-              toast(`Loaded "${TEMPLATES.find((t) => t.id === v)?.name}" with the parties filled in`);
+              toast(t("Loaded \"{name}\" with the parties filled in", { name: TEMPLATES.find((x) => x.id === v)?.name ?? "" }));
             }}
           >
-            <SelectTrigger className="w-full sm:w-64" aria-label="Template">
-              <SelectValue placeholder="Choose a template" />
+            <SelectTrigger className="w-full sm:w-64" aria-label={t("Template")}>
+              <SelectValue placeholder={t("Choose a template")} />
             </SelectTrigger>
             <SelectContent>
-              {all.map((t) => (
-                <SelectItem key={t.id} value={t.id}>
-                  {t.name} {t.contractType === contract.type ? "· suggested" : ""}
+              {all.map((x) => (
+                <SelectItem key={x.id} value={x.id}>
+                  {x.name} {x.contractType === contract.type ? `· ${t("suggested")}` : ""}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -76,10 +84,11 @@ export function ContractEditor({ contract }: { contract: Contract }) {
             value={lang}
             onChange={(v) => {
               if (v === lang) return;
-              if (html && !window.confirm(`Switch the contract text to ${DOC_LANG_NAME[v].toLowerCase()}? The text is refilled from the template, so edits to the wording are replaced.`)) return;
+              const name = t(DOC_LANG_NAME[v]).toLowerCase();
+              if (html && !window.confirm(t("Switch the contract text to {lang}? The text is refilled from the template, so edits to the wording are replaced.", { lang: name }))) return;
               setLang(v);
               fill(templateId, v);
-              toast(`Contract text is now ${DOC_LANG_NAME[v].toLowerCase()}`);
+              toast(t("Contract text is now {lang}", { lang: name }));
             }}
           />
           <Button
@@ -87,27 +96,28 @@ export function ContractEditor({ contract }: { contract: Contract }) {
             disabled={!canEdit}
             onClick={() => {
               fill();
-              toast.success("Refilled from the latest parties and contract details");
+              toast.success(t("Refilled from the latest parties and contract details"));
             }}
           >
-            <RefreshCw /> Refill from parties
+            <RefreshCw /> {t("Refill from parties")}
           </Button>
           {blanks > 0 ? (
-            <Badge variant="warning">{blanks} blanks to fill</Badge>
+            <Badge variant="warning">{blanks === 1 ? t("1 blank to fill") : t("{n} blanks to fill", { n: blanks })}</Badge>
           ) : (
-            html && <Badge variant="success">No blanks left</Badge>
+            html && <Badge variant="success">{t("No blanks left")}</Badge>
           )}
-          {dirty && <Badge variant="outline">Unsaved changes</Badge>}
+          {dirty && <Badge variant="outline">{t("Unsaved changes")}</Badge>}
         </div>
         <div className="flex flex-wrap gap-2">
+          {editing && html && <LawPanelButton state={lawPanel} />}
           <Button variant={editing ? "secondary" : "outline"} onClick={() => setEditing(!editing)}>
             {editing ? (
               <>
-                <Eye /> Read mode
+                <Eye /> {t("Read mode")}
               </>
             ) : (
               <>
-                <Pencil /> Edit mode
+                <Pencil /> {t("Edit mode")}
               </>
             )}
           </Button>
@@ -117,36 +127,62 @@ export function ContractEditor({ contract }: { contract: Contract }) {
               const text = new DOMParser().parseFromString(html, "text/html").body.innerText;
               try {
                 await navigator.clipboard.writeText(text);
-                toast.success("Contract text copied");
+                toast.success(t("Contract text copied"));
               } catch {
-                toast.error("Copy is blocked in this window");
+                toast.error(t("Copy is blocked in this window"));
               }
             }}
           >
-            <Copy /> Copy text
+            <Copy /> {t("Copy text")}
           </Button>
+          {canEdit && (
+            <Button variant="outline" onClick={() => setVersioning(true)} disabled={!html}>
+              <History /> {t("Save as version")}
+            </Button>
+          )}
           <Button onClick={save} disabled={!dirty}>
-            <Save /> Save
+            <Save /> {t("Save")}
           </Button>
         </div>
       </div>
       {html ? (
-        <DocEditor
-          html={html}
-          editable={editing}
-          onChange={(h) => {
-            setHtml(h);
-            setDirty(true);
-          }}
-        />
+        <LawPanelLayout
+          state={lawPanel}
+          enabled={editing}
+          parentType="contract"
+          parentId={contract.id}
+          lang={lang}
+          onInsert={(h) => editorApi.current?.insertHTML(h) ?? false}
+        >
+          <DocEditor
+            html={html}
+            editable={editing}
+            onReady={(api) => {
+              editorApi.current = api;
+            }}
+            onChange={(h) => {
+              setHtml(h);
+              setDirty(true);
+            }}
+          />
+        </LawPanelLayout>
       ) : (
         <div className="rounded-lg border border-dashed p-10 text-center text-sm text-muted-foreground">
-          No text yet.{" "}
+          {t("No text yet.")}{" "}
           <button type="button" className="cursor-pointer text-primary underline" onClick={() => fill()}>
-            Fill the suggested template
+            {t("Fill the suggested template")}
           </button>
         </div>
       )}
+      <SaveVersionDialog
+        contract={contract}
+        html={html}
+        open={versioning}
+        onOpenChange={setVersioning}
+        // Unsaved edits are saved as the contract text too, so the version and the text match.
+        extra={dirty ? { body: html, templateId, lang } : undefined}
+        onSaved={() => setDirty(false)}
+      />
     </div>
   );
 }

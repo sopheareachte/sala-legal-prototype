@@ -11,6 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ContractStatusBadge, EmptyState, PageHeader, StaffStack } from "@/components/common";
 import { CONTRACT_STATUSES, CONTRACT_TYPES } from "@/lib/constants";
 import { fmtDate, money } from "@/lib/format";
+import { useLang, useT } from "@/lib/i18n";
 import { navigate } from "@/lib/router";
 import { useDB } from "@/lib/store";
 import { useUI } from "@/lib/ui-state";
@@ -26,6 +27,8 @@ export function expiringInDays(c: Contract) {
 }
 
 export function ContractsView() {
+  const t = useT();
+  const { lang } = useLang();
   const { db } = useDB();
   const ui = useUI();
   const [type, setType] = useState<string>("all");
@@ -48,53 +51,66 @@ export function ContractsView() {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }, [db.contracts, type, status, q]);
 
-  const count = (t: string) => db.contracts.filter((c) => c.type === t).length;
+  const count = (type: string) => db.contracts.filter((c) => c.type === type).length;
   const expiring = db.contracts.filter((c) => expiringInDays(c) !== null);
   const awaiting = db.contracts.filter((c) => c.status === "Awaiting signature").length;
 
   return (
     <div>
       <PageHeader
-        title="Contracts"
-        kh="កិច្ចសន្យា"
-        description={`${db.contracts.length} contracts · ${awaiting} awaiting signature${expiring.length ? ` · ${expiring.length} ending within 60 days` : ""}`}
+        title={t("Contracts")}
+        kh={lang === "en" ? "កិច្ចសន្យា" : undefined}
+        description={[
+          t("{n} contracts", { n: db.contracts.length }),
+          t("{n} awaiting signature", { n: awaiting }),
+          expiring.length ? t("{n} ending within 60 days", { n: expiring.length }) : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
         actions={
           <Button onClick={() => ui.setNewContract(true)}>
-            <Plus /> New contract
+            <Plus /> {t("New contract")}
           </Button>
         }
       />
 
       <div className="mb-4 flex gap-2 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible">
-        <Chip on={type === "all"} onClick={() => setType("all")} label="All" n={db.contracts.length} />
-        {CONTRACT_TYPES.map((t) => (
-          <Chip key={t.value} on={type === t.value} onClick={() => setType(t.value)} label={t.value} kh={t.kh} n={count(t.value)} />
+        <Chip on={type === "all"} onClick={() => setType("all")} label={t("All")} n={db.contracts.length} />
+        {CONTRACT_TYPES.map((ct) => (
+          <Chip
+            key={ct.value}
+            on={type === ct.value}
+            onClick={() => setType(ct.value)}
+            label={t(ct.value)}
+            kh={lang === "en" ? ct.kh : undefined}
+            n={count(ct.value)}
+          />
         ))}
       </div>
 
       <div className="mb-4 flex flex-col gap-2 sm:flex-row">
         <div className="relative flex-1">
           <Search className="absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by title, reference or party name" className="pl-8" />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Search by title, reference or party name")} aria-label={t("Search contracts")} className="pl-8" />
         </div>
         <Select value={status} onValueChange={setStatus}>
-          <SelectTrigger className="sm:w-48">
+          <SelectTrigger className="sm:w-48" aria-label={t("Status")}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All statuses</SelectItem>
+            <SelectItem value="all">{t("All statuses")}</SelectItem>
             {CONTRACT_STATUSES.map((s) => (
               <SelectItem key={s} value={s}>
-                {s}
+                {t(s)}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
         <div className="flex rounded-md border p-0.5">
-          <Button size="icon-sm" variant={mode === "table" ? "secondary" : "ghost"} onClick={() => setMode("table")} aria-label="Table view">
+          <Button size="icon-sm" variant={mode === "table" ? "secondary" : "ghost"} onClick={() => setMode("table")} aria-label={t("Table view")}>
             <List />
           </Button>
-          <Button size="icon-sm" variant={mode === "grid" ? "secondary" : "ghost"} onClick={() => setMode("grid")} aria-label="Card view">
+          <Button size="icon-sm" variant={mode === "grid" ? "secondary" : "ghost"} onClick={() => setMode("grid")} aria-label={t("Card view")}>
             <LayoutGrid />
           </Button>
         </div>
@@ -103,11 +119,11 @@ export function ContractsView() {
       {shown.length === 0 ? (
         <EmptyState
           icon={FileSignature}
-          title="No contracts match"
-          description="Try another filter, or start a new lease, sale, gift or loan contract."
+          title={t("No contracts match")}
+          description={t("Try another filter, or start a new lease, sale, gift or loan contract.")}
           action={
             <Button onClick={() => ui.setNewContract(true)}>
-              <Plus /> New contract
+              <Plus /> {t("New contract")}
             </Button>
           }
         />
@@ -116,12 +132,12 @@ export function ContractsView() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Contract</TableHead>
-                <TableHead className="hidden @3xl:table-cell">Parties</TableHead>
-                <TableHead className="hidden @5xl:table-cell">Dates</TableHead>
-                <TableHead className="hidden @xl:table-cell text-right">Value</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="hidden @5xl:table-cell">Lawyers</TableHead>
+                <TableHead>{t("Contract")}</TableHead>
+                <TableHead className="hidden @3xl:table-cell">{t("Parties")}</TableHead>
+                <TableHead className="hidden @5xl:table-cell">{t("Dates")}</TableHead>
+                <TableHead className="hidden @xl:table-cell text-right">{t("Value")}</TableHead>
+                <TableHead>{t("Status")}</TableHead>
+                <TableHead className="hidden @5xl:table-cell">{t("Lawyers")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -135,22 +151,22 @@ export function ContractsView() {
                         <Icon className="size-4 shrink-0 text-muted-foreground" />
                         <span className="min-w-0">
                           <span className="block truncate font-medium hover:underline">{c.title}</span>
-                          <span className="font-mono text-xs text-muted-foreground">
-                            {c.ref} · {c.type}
+                          <span className="text-xs text-muted-foreground">
+                            <span className="font-mono">{c.ref}</span> · {t(c.type)}
                           </span>
                         </span>
                       </a>
                     </TableCell>
                     <TableCell className="hidden max-w-[240px] @3xl:table-cell">
                       <span className="block truncate text-sm">{c.parties.slice(0, 2).map((p) => p.name).join(" · ")}</span>
-                      <span className="text-xs text-muted-foreground">{c.parties.slice(0, 2).map((p) => p.role).join(" / ")}</span>
+                      <span className="text-xs text-muted-foreground">{c.parties.slice(0, 2).map((p) => t(p.role)).join(" / ")}</span>
                     </TableCell>
                     <TableCell className="hidden text-sm @5xl:table-cell">
                       {fmtDate(c.startDate)}
                       {c.endDate && <span className="text-muted-foreground"> → {fmtDate(c.endDate)}</span>}
                       {exp !== null && (
                         <Badge variant="warning" className="ml-2">
-                          <Hourglass /> {exp === 0 ? "Ends today" : `Ends in ${exp}d`}
+                          <Hourglass /> {exp === 0 ? t("Ends today") : t("Ends in {n} days", { n: exp })}
                         </Badge>
                       )}
                     </TableCell>
@@ -172,7 +188,7 @@ export function ContractsView() {
           {shown.map((c) => {
             const Icon = CONTRACT_ICONS[c.type];
             const exp = expiringInDays(c);
-            const meta = CONTRACT_TYPES.find((t) => t.value === c.type);
+            const meta = CONTRACT_TYPES.find((ct) => ct.value === c.type);
             return (
               <div key={c.id}>
                 <a href={`#contract-${c.id}`} className="block h-full">
@@ -184,23 +200,24 @@ export function ContractsView() {
                       </div>
                       <div>
                         <p className="font-medium leading-snug">{c.title}</p>
-                        <p className="font-mono text-xs text-muted-foreground">
-                          {c.ref} · {c.type} <span className="font-khmer">{meta?.kh}</span>
+                        <p className="text-xs text-muted-foreground">
+                          <span className="font-mono">{c.ref}</span> · {lang === "en" ? c.type : null}{" "}
+                          <span className="font-khmer">{meta?.kh ?? t(c.type)}</span>
                         </p>
                       </div>
                       <ul className="grid gap-1 text-sm">
                         {c.parties.slice(0, 2).map((p) => (
                           <li key={p.id} className="flex justify-between gap-2">
-                            <span className="text-muted-foreground">{p.role}</span>
+                            <span className="text-muted-foreground">{t(p.role)}</span>
                             <span className="truncate text-right">{p.name}</span>
                           </li>
                         ))}
                       </ul>
                       <div className="mt-auto flex items-center justify-between gap-2 border-t pt-3 text-sm">
-                        <span className="tabular-nums font-medium">{c.value ? money(c.value, c.currency) : "No value"}</span>
+                        <span className="tabular-nums font-medium">{c.value ? money(c.value, c.currency) : t("No value")}</span>
                         {exp !== null ? (
                           <Badge variant="warning">
-                            <Hourglass /> Ends in {exp}d
+                            <Hourglass /> {exp === 0 ? t("Ends today") : t("Ends in {n} days", { n: exp })}
                           </Badge>
                         ) : (
                           <StaffStack ids={c.lawyerIds} size="size-6" />

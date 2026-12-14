@@ -20,16 +20,21 @@ export type View =
   | "templates"
   | "settings"
   | "audit"
+  | "intake"
+  | "reports"
+  | "reminders"
+  | "library"
+  | "law"
   | "setup";
 
-const SINGLE: Record<string, View> = { case: "case", contract: "contract", client: "client" };
+const SINGLE: Record<string, View> = { case: "case", contract: "contract", client: "client", law: "law" };
 
 export function parseHash(hash: string): { view: View; id?: string } {
   const h = hash.replace(/^#/, "");
   if (!h) return { view: "dashboard" };
-  const m = h.match(/^(case|contract|client)-(.+)$/);
+  const m = h.match(/^(case|contract|client|law)-(.+)$/);
   if (m) return { view: SINGLE[m[1]], id: m[2] };
-  const known: View[] = ["dashboard", "cases", "contracts", "clients", "team", "billing", "calendar", "templates", "settings", "audit", "setup"];
+  const known: View[] = ["dashboard", "cases", "contracts", "clients", "team", "billing", "calendar", "templates", "settings", "audit", "intake", "reports", "reminders", "library", "setup"];
   return { view: (known as string[]).includes(h) ? (h as View) : "dashboard" };
 }
 

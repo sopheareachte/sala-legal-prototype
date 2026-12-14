@@ -20,6 +20,7 @@ import { Field } from "@/components/common";
 import { PersonFields, emptyPerson } from "@/components/person-fields";
 import { CONTRACT_TYPES } from "@/lib/constants";
 import { uid } from "@/lib/format";
+import { useT } from "@/lib/i18n";
 import { useDB } from "@/lib/store";
 import type { Client, ContractType, Party } from "@/lib/types";
 
@@ -71,6 +72,7 @@ export function PartyEditor({
   onRemove?: () => void;
   index: number;
 }) {
+  const t = useT();
   const { db } = useDB();
   const roles = rolesFor(type);
   const roleOptions = roles.includes(party.role) ? roles : [party.role, ...roles];
@@ -78,7 +80,7 @@ export function PartyEditor({
     <div className="grid gap-4 rounded-lg border bg-card p-4">
       <div className="flex flex-wrap items-end gap-3">
         <div className="flex size-8 items-center justify-center rounded-full border text-sm font-medium">{index + 1}</div>
-        <Field label="Role in contract" className="min-w-40 flex-1">
+        <Field label={t("Role in contract")} className="min-w-40 flex-1">
           <Select value={party.role} onValueChange={(v) => onChange({ ...party, role: v })}>
             <SelectTrigger>
               <SelectValue />
@@ -86,13 +88,13 @@ export function PartyEditor({
             <SelectContent>
               {roleOptions.map((r) => (
                 <SelectItem key={r} value={r}>
-                  {r}
+                  {t(r)}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
         </Field>
-        <Field label="Copy from client" className="min-w-48 flex-1">
+        <Field label={t("Copy from client")} className="min-w-48 flex-1">
           <Select
             value=""
             onValueChange={(id) => {
@@ -101,7 +103,7 @@ export function PartyEditor({
             }}
           >
             <SelectTrigger>
-              <SelectValue placeholder="Pick an existing client" />
+              <SelectValue placeholder={t("Pick an existing client")} />
             </SelectTrigger>
             <SelectContent>
               {db.clients.map((c) => (
@@ -113,12 +115,12 @@ export function PartyEditor({
           </Select>
         </Field>
         {onRemove && (
-          <Button type="button" variant="ghost" size="icon" onClick={onRemove} aria-label="Remove party" className="text-muted-foreground">
+          <Button type="button" variant="ghost" size="icon" onClick={onRemove} aria-label={t("Remove party")} className="text-muted-foreground">
             <Trash2 />
           </Button>
         )}
       </div>
-      <PersonFields value={party} onChange={onChange} idPrefix={`party-${party.id}`} nameLabel="Full name or company name" />
+      <PersonFields value={party} onChange={onChange} idPrefix={`party-${party.id}`} nameLabel={t("Full name or company name")} />
     </div>
   );
 }
@@ -137,6 +139,7 @@ export function PartyDialog({
   onSave: (p: Party) => void;
   isNew: boolean;
 }) {
+  const t = useT();
   const [draft, setDraft] = useState<Party | null>(party);
   const [lastId, setLastId] = useState(party?.id);
   if (party?.id !== lastId) {
@@ -149,17 +152,17 @@ export function PartyDialog({
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <UserPlus className="size-5 text-primary" /> {isNew ? "Add party" : `Edit ${draft.role.toLowerCase()}`}
+            <UserPlus className="size-5 text-primary" /> {isNew ? t("Add party") : t("Edit {role}", { role: t(draft.role).toLowerCase() })}
           </DialogTitle>
-          <DialogDescription>Name, phone, address, date of birth and Khmer national ID or passport.</DialogDescription>
+          <DialogDescription>{t("Name, phone, address, date of birth and Khmer national ID or passport.")}</DialogDescription>
         </DialogHeader>
         <PartyEditor party={draft} type={type} onChange={setDraft} index={0} />
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button onClick={() => onSave(draft)} disabled={!draft.name.trim()}>
-            Save party
+            {t("Save party")}
           </Button>
         </DialogFooter>
       </DialogContent>

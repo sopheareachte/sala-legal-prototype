@@ -1,6 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { LinkedLaws } from "@/components/matter/linked-laws";
+import { DocChecklist } from "@/components/matter/doc-checklist";
+import { statusFor } from "@/lib/payments";
+import { useEffect, useMemo, useState } from "react";
 import { format, parseISO } from "date-fns";
 import {
   ArrowLeft,
@@ -35,6 +38,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { ContractVersions } from "@/components/matter/contract-versions";
+import { TimePanel } from "@/components/matter/time-panel";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EmptyState, KV, PersonAvatar, StaffPicker } from "@/components/common";
 import { BillingPanel } from "@/components/matter/billing";
@@ -52,6 +57,7 @@ import {
   relDays,
   todayISO,
 } from "@/lib/format";
+import { useLang, useT } from "@/lib/i18n";
 import { useDB, contractTypeMeta } from "@/lib/store";
 import type { ContractStatus, Party } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -67,10 +73,27 @@ const STATUS_TONE: Record<ContractStatus, string> = {
   Expired: "bg-muted-foreground/30",
 };
 
+const TABS = ["overview", "parties", "contract", "versions", "documents", "tasks", "board", "time", "billing", "calendar"];
+
 export function ContractDetailView({ id }: { id: string }) {
+  const t = useT();
+  const { lang } = useLang();
   const { db, contract: get, patch, log, client, staff, can } = useDB();
   const c = get(id);
   const [tab, setTab] = useState("overview");
+  const canBilling = can("billing.view");
+
+  // Other panels (e.g. time and expenses) can ask to jump to a tab: window.dispatchEvent(new CustomEvent("sala:tab", { detail: { tab: "billing" } })).
+  useEffect(() => {
+    const onTab = (e: Event) => {
+      const next = (e as CustomEvent<{ tab?: string }>).detail?.tab;
+      if (!next || !TABS.includes(next)) return;
+      if (next === "billing" && !canBilling) return;
+      setTab(next);
+    };
+    window.addEventListener("sala:tab", onTab);
+    return () => window.removeEventListener("sala:tab", onTab);
+  }, [canBilling]);
   const [editParty, setEditParty] = useState<{
     party: Party;
     isNew: boolean;
@@ -109,12 +132,12 @@ export function ContractDetailView({ id }: { id: string }) {
     return (
       <EmptyState
         icon={ScrollText}
-        title="Contract not found"
-        description="It may have been deleted, or the link is wrong."
+        title={t("Contract not found")}
+        description={t("It may have been deleted, or the link is wrong.")}
         action={
           <Button asChild variant="outline">
             <a href="#contracts">
-              <ArrowLeft /> Back to contracts
+              <ArrowLeft /> {t("Back to contracts")}
             </a>
           </Button>
         }
@@ -123,6 +146,7 @@ export function ContractDetailView({ id }: { id: string }) {
   }
 
   const meta = contractTypeMeta(c.type);
+  const paidCount = invoices.filter((i) => statusFor(i) === "Paid").length;
   const cl = client(c.clientId);
   const done = tasks.filter((t) => t.status === "done").length;
   const exp = expiringInDays(c);
@@ -136,10 +160,10 @@ export function ContractDetailView({ id }: { id: string }) {
     patch("contracts", c.id, { status: s });
     log(`${c.ref} moved to ${s}`, "contract", `contract-${c.id}`);
     if (s === "Signed") {
-      toast.success(`${c.ref} is signed`, {
-        description: "Upload the signed copy on the Documents tab.",
+      toast.success(t("{ref} is signed", { ref: c.ref }), {
+        description: t("Upload the signed copy on the Documents tab."),
       });
-    } else toast(`Status changed to ${s}`);
+    } else toast(t("Status changed to {status}", { status: t(s) }));
   };
 
   const saveParty = (p: Party) => {
@@ -154,20 +178,19 @@ export function ContractDetailView({ id }: { id: string }) {
       "contract",
       `contract-${c.id}`,
     );
-    toast.success(exists ? "Party updated" : "Party added", {
-      description:
-        "Use Refill from parties on the Contract tab to update the text.",
+    toast.success(exists ? t("Party updated") : t("Party added"), {
+      description: t("Use Refill from parties on the Contract tab to update the text."),
     });
     setEditParty(null);
   };
 
   const removeParty = (p: Party) => {
     if (c.parties.length <= 2)
-      return toast.error("A contract needs at least two parties");
+      return toast.error(t("A contract needs at least two parties"));
     patch("contracts", c.id, {
       parties: c.parties.filter((x) => x.id !== p.id),
     });
-    toast(`${p.name} removed`);
+    toast(t("{name} removed", { name: p.name }));
   };
 
   return (
@@ -177,7 +200,7 @@ export function ContractDetailView({ id }: { id: string }) {
           href="#contracts"
           className="mb-3 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
         >
-          <ArrowLeft className="size-4" /> Contracts
+          <ArrowLeft className="size-4" /> {t("Contracts")}
         </a>
         <div className="relative mb-6 overflow-hidden rounded-lg border bg-card p-5 sm:p-6">
           <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
@@ -187,7 +210,7 @@ export function ContractDetailView({ id }: { id: string }) {
                   <span className="font-mono">{c.ref}</span>
                   <span>·</span>
                   <span>
-                    {c.type} contract{" "}
+                    {lang === "en" && <>{t("{type} contract", { type: c.type })} </>}
                     <span className="font-khmer">{meta.kh}</span>
                   </span>
                 </div>
@@ -198,7 +221,7 @@ export function ContractDetailView({ id }: { id: string }) {
                   {c.value ? (
                     <Badge variant="secondary">
                       {money(c.value, c.currency)}
-                      {c.type === "Lease" ? " / month" : ""}
+                      {c.type === "Lease" ? ` ${t("/ month")}` : ""}
                     </Badge>
                   ) : null}
                   <Badge variant="outline">
@@ -207,7 +230,7 @@ export function ContractDetailView({ id }: { id: string }) {
                   </Badge>
                   {exp !== null && (
                     <Badge variant="warning">
-                      <Hourglass /> Ends in {exp} days
+                      <Hourglass /> {exp === 0 ? t("Ends today") : t("Ends in {n} days", { n: exp })}
                     </Badge>
                   )}
                   {cl && (
@@ -215,7 +238,7 @@ export function ContractDetailView({ id }: { id: string }) {
                       href={`#client-${cl.id}`}
                       className="text-primary hover:underline"
                     >
-                      Client: {cl.name}
+                      {t("Client: {name}", { name: cl.name })}
                     </a>
                   )}
                 </div>
@@ -239,14 +262,14 @@ export function ContractDetailView({ id }: { id: string }) {
                   size="sm"
                   onClick={() => setEditLawyers(!editLawyers)}
                 >
-                  <Pencil /> Lawyers
+                  <Pencil /> {t("Lawyers")}
                 </Button>
               </div>
               <Select
                 value={c.status}
                 onValueChange={(v) => setStatus(v as ContractStatus)}
               >
-                <SelectTrigger className="w-48" aria-label="Contract status">
+                <SelectTrigger className="min-w-48" aria-label={t("Contract status")}>
                   <span className="flex items-center gap-2">
                     <span
                       className={cn(
@@ -260,7 +283,7 @@ export function ContractDetailView({ id }: { id: string }) {
                 <SelectContent>
                   {CONTRACT_STATUSES.map((s) => (
                     <SelectItem key={s} value={s}>
-                      {s}
+                      {t(s)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -285,34 +308,41 @@ export function ContractDetailView({ id }: { id: string }) {
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="w-full sm:w-fit">
           <TabsTrigger value="overview">
-            Overview
+            {t("Overview")}
           </TabsTrigger>
           <TabsTrigger value="parties">
-            Parties{" "}
+            {t("Parties")}{" "}
             <span className="text-xs text-muted-foreground">
               {c.parties.length}
             </span>
           </TabsTrigger>
           <TabsTrigger value="contract">
-            Contract
+            {t("Contract")}
+          </TabsTrigger>
+          <TabsTrigger value="versions">
+            {t("Versions")}{" "}
+            <span className="text-xs text-muted-foreground">{c.versions?.length ?? 0}</span>
           </TabsTrigger>
           <TabsTrigger value="documents">
-            Documents{" "}
+            {t("Documents")}{" "}
             <span className="text-xs text-muted-foreground">{docs.length}</span>
           </TabsTrigger>
           <TabsTrigger value="tasks">
-            To-do
+            {t("To-do")}
           </TabsTrigger>
           <TabsTrigger value="board">
-            Board
+            {t("Board")}
           </TabsTrigger>
-          {can("billing.view") && (
+          <TabsTrigger value="time">
+            {t("Time & expenses")}
+          </TabsTrigger>
+          {canBilling && (
             <TabsTrigger value="billing">
-              Billing
+              {t("Billing")}
             </TabsTrigger>
           )}
           <TabsTrigger value="calendar">
-            Calendar
+            {t("Calendar")}
           </TabsTrigger>
         </TabsList>
 
@@ -320,36 +350,42 @@ export function ContractDetailView({ id }: { id: string }) {
           <div className="grid gap-4 lg:grid-cols-3">
             <Card className="lg:col-span-2">
               <CardHeader>
-                <CardTitle>What this contract covers</CardTitle>
+                <CardTitle>{t("What this contract covers")}</CardTitle>
               </CardHeader>
               <CardContent className="grid gap-5">
                 <p className="text-sm leading-relaxed">{c.subject}</p>
                 <dl className="grid gap-4 sm:grid-cols-3">
-                  <KV label="Type">
-                    {c.type}{" "}
-                    <span className="font-khmer text-xs font-normal text-muted-foreground">
-                      {meta.kh}
-                    </span>
+                  <KV label={t("Type")}>
+                    {lang === "en" ? (
+                      <>
+                        {c.type}{" "}
+                        <span className="font-khmer text-xs font-normal text-muted-foreground">
+                          {meta.kh}
+                        </span>
+                      </>
+                    ) : (
+                      meta.kh
+                    )}
                   </KV>
                   <KV
                     label={
                       c.type === "Lease"
-                        ? "Monthly rent"
+                        ? t("Monthly rent")
                         : c.type === "Employment"
-                          ? "Monthly wage"
-                          : "Value"
+                          ? t("Monthly wage")
+                          : t("Value")
                     }
                   >
                     {c.value ? money(c.value, c.currency) : "—"}
                   </KV>
-                  <KV label="Created">{fmtDate(c.createdAt)}</KV>
-                  <KV label="Start or signing">{fmtDate(c.startDate)}</KV>
-                  <KV label="End">
+                  <KV label={t("Created")}>{fmtDate(c.createdAt)}</KV>
+                  <KV label={t("Start or signing")}>{fmtDate(c.startDate)}</KV>
+                  <KV label={t("End")}>
                     {c.endDate
                       ? `${fmtDate(c.endDate)} (${relDays(c.endDate)})`
-                      : "No end date"}
+                      : t("No end date")}
                   </KV>
-                  <KV label="Lawyers">
+                  <KV label={t("Lawyers")}>
                     {c.lawyerIds
                       .map((s) => staff(s)?.name)
                       .filter(Boolean)
@@ -357,7 +393,7 @@ export function ContractDetailView({ id }: { id: string }) {
                   </KV>
                 </dl>
                 <div>
-                  <p className="mb-2 text-xs text-muted-foreground">Parties</p>
+                  <p className="mb-2 text-xs text-muted-foreground">{t("Parties")}</p>
                   <div className="grid gap-2 sm:grid-cols-2">
                     {c.parties.map((p) => (
                       <button
@@ -369,7 +405,7 @@ export function ContractDetailView({ id }: { id: string }) {
                         <PersonAvatar name={p.name} className="size-9" />
                         <span className="min-w-0">
                           <span className="block text-xs text-muted-foreground">
-                            {p.role}
+                            {t(p.role)}
                           </span>
                           <span className="block truncate text-sm font-medium">
                             {p.name}
@@ -385,20 +421,20 @@ export function ContractDetailView({ id }: { id: string }) {
             <div className="grid content-start gap-4">
               <Card className="gap-3">
                 <CardHeader>
-                  <CardTitle className="text-base">Progress</CardTitle>
+                  <CardTitle className="text-base">{t("Progress")}</CardTitle>
                   <CardAction>
                     <Button
                       variant="ghost"
                       size="sm"
                       onClick={() => setTab("board")}
                     >
-                      Board
+                      {t("Board")}
                     </Button>
                   </CardAction>
                 </CardHeader>
                 <CardContent className="grid gap-2">
                   <div className="flex justify-between text-sm">
-                    <span className="text-muted-foreground">Tasks done</span>
+                    <span className="text-muted-foreground">{t("Tasks done")}</span>
                     <span className="font-medium tabular-nums">
                       {done} / {tasks.length}
                     </span>
@@ -408,17 +444,17 @@ export function ContractDetailView({ id }: { id: string }) {
                   />
                   <ul className="mt-2 grid gap-1.5">
                     {tasks
-                      .filter((t) => t.status !== "done")
+                      .filter((k) => k.status !== "done")
                       .slice(0, 4)
-                      .map((t) => (
+                      .map((k) => (
                         <li
-                          key={t.id}
+                          key={k.id}
                           className="flex items-center gap-2 text-sm"
                         >
                           <ClipboardList className="size-3.5 shrink-0 text-muted-foreground" />
-                          <span className="flex-1 truncate">{t.title}</span>
+                          <span className="flex-1 truncate">{k.title}</span>
                           <span className="text-xs text-muted-foreground">
-                            {t.due ? fmtDate(t.due, "d MMM") : ""}
+                            {k.due ? fmtDate(k.due, "d MMM") : ""}
                           </span>
                         </li>
                       ))}
@@ -428,21 +464,21 @@ export function ContractDetailView({ id }: { id: string }) {
 
               <Card className="gap-3">
                 <CardHeader>
-                  <CardTitle className="text-base">Coming up</CardTitle>
+                  <CardTitle className="text-base">{t("Coming up")}</CardTitle>
                   <CardAction>
                     <Button
                       variant="ghost"
                       size="sm"
                       onClick={() => setTab("calendar")}
                     >
-                      <Plus /> Add
+                      <Plus /> {t("Add")}
                     </Button>
                   </CardAction>
                 </CardHeader>
                 <CardContent className="grid gap-2">
                   {events.length === 0 && (
                     <p className="text-sm text-muted-foreground">
-                      No signing or reminders scheduled.
+                      {t("No signing or reminders scheduled.")}
                     </p>
                   )}
                   {events.slice(0, 3).map((e) => (
@@ -466,7 +502,7 @@ export function ContractDetailView({ id }: { id: string }) {
                               EVENT_TONE[e.kind],
                             )}
                           >
-                            {e.kind}
+                            {t(e.kind)}
                           </span>
                           {relDays(e.date)} {e.time && `· ${fmtTime(e.time)}`}
                         </p>
@@ -478,21 +514,21 @@ export function ContractDetailView({ id }: { id: string }) {
 
               <Card className="gap-3">
                 <CardHeader>
-                  <CardTitle className="text-base">Recent documents</CardTitle>
+                  <CardTitle className="text-base">{t("Recent documents")}</CardTitle>
                   <CardAction>
                     <Button
                       variant="ghost"
                       size="sm"
                       onClick={() => setTab("documents")}
                     >
-                      All
+                      {t("All")}
                     </Button>
                   </CardAction>
                 </CardHeader>
                 <CardContent className="grid gap-1.5">
                   {docs.length === 0 && (
                     <p className="text-sm text-muted-foreground">
-                      No documents uploaded.
+                      {t("No documents uploaded.")}
                     </p>
                   )}
                   {docs.slice(0, 4).map((d) => (
@@ -506,13 +542,14 @@ export function ContractDetailView({ id }: { id: string }) {
                   ))}
                   {invoices.length > 0 && (
                     <p className="mt-2 border-t pt-2 text-xs text-muted-foreground">
-                      {invoices.length} invoice{invoices.length > 1 ? "s" : ""}{" "}
-                      · {invoices.filter((i) => i.status === "Paid").length}{" "}
-                      paid
+                      {invoices.length === 1
+                        ? t("1 invoice · {paid} paid", { paid: paidCount })
+                        : t("{n} invoices · {paid} paid", { n: invoices.length, paid: paidCount })}
                     </p>
                   )}
                 </CardContent>
               </Card>
+              <LinkedLaws parentType="contract" parentId={c.id} />
             </div>
           </div>
         </TabsContent>
@@ -520,14 +557,14 @@ export function ContractDetailView({ id }: { id: string }) {
         <TabsContent value="parties">
           <div className="mb-3 flex items-center justify-between gap-2">
             <p className="text-sm text-muted-foreground">
-              Everyone named in the contract, with their identity documents.
+              {t("Everyone named in the contract, with their identity documents.")}
             </p>
             <Button
               onClick={() =>
                 setEditParty({ party: newParty("Witness"), isNew: true })
               }
             >
-              <Plus /> Add party
+              <Plus /> {t("Add party")}
             </Button>
           </div>
           <div className="grid gap-4 md:grid-cols-2">
@@ -539,7 +576,7 @@ export function ContractDetailView({ id }: { id: string }) {
                       <PersonAvatar name={p.name} className="size-11" />
                       <div className="min-w-0">
                         <Badge variant="info" className="mb-1">
-                          {p.role}
+                          {t(p.role)}
                         </Badge>
                         <CardTitle className="truncate">{p.name}</CardTitle>
                       </div>
@@ -549,7 +586,7 @@ export function ContractDetailView({ id }: { id: string }) {
                         variant="ghost"
                         size="icon-sm"
                         onClick={() => setEditParty({ party: p, isNew: false })}
-                        aria-label={`Edit ${p.name}`}
+                        aria-label={t("Edit {name}", { name: p.name })}
                       >
                         <Pencil />
                       </Button>
@@ -557,7 +594,7 @@ export function ContractDetailView({ id }: { id: string }) {
                         variant="ghost"
                         size="icon-sm"
                         onClick={() => removeParty(p)}
-                        aria-label={`Remove ${p.name}`}
+                        aria-label={t("Remove {name}", { name: p.name })}
                       >
                         <Trash2 />
                       </Button>
@@ -568,24 +605,24 @@ export function ContractDetailView({ id }: { id: string }) {
                       <Item
                         icon={IdCard}
                         label={
-                          p.idType === "Passport" ? "Passport" : "National ID"
+                          p.idType === "Passport" ? t("Passport") : t("National ID")
                         }
                         value={p.idNumber}
                         mono
                       />
                       <Item
                         icon={Cake}
-                        label="Date of birth"
+                        label={t("Date of birth")}
                         value={
                           p.dob
-                            ? `${fmtDate(p.dob)}${age(p.dob) !== null && (age(p.dob) ?? 0) < 120 ? ` (age ${age(p.dob)})` : ""}`
+                            ? `${fmtDate(p.dob)}${age(p.dob) !== null && (age(p.dob) ?? 0) < 120 ? ` (${t("age {n}", { n: age(p.dob) ?? 0 })})` : ""}`
                             : ""
                         }
                       />
-                      <Item icon={Phone} label="Phone" value={p.phone} />
+                      <Item icon={Phone} label={t("Phone")} value={p.phone} />
                       <Item
                         icon={MapPin}
-                        label="Address"
+                        label={t("Address")}
                         value={p.address}
                         className="sm:col-span-2"
                       />
@@ -601,7 +638,8 @@ export function ContractDetailView({ id }: { id: string }) {
           <ContractEditor key={c.id} contract={c} />
         </TabsContent>
 
-        <TabsContent value="documents">
+        <TabsContent value="documents" className="grid gap-6">
+          <DocChecklist parentType="contract" parentId={c.id} />
           <DocumentsPanel
             parentType="contract"
             parentId={c.id}
@@ -621,7 +659,7 @@ export function ContractDetailView({ id }: { id: string }) {
           <KanbanBoard parentType="contract" parentId={c.id} />
         </TabsContent>
 
-        {can("billing.view") && (
+        {canBilling && (
           <TabsContent value="billing">
             <BillingPanel
               parentType="contract"
@@ -641,6 +679,12 @@ export function ContractDetailView({ id }: { id: string }) {
 
         <TabsContent value="calendar">
           <EventCalendar parentType="contract" parentId={c.id} showTasks />
+        </TabsContent>
+        <TabsContent value="versions">
+          <ContractVersions contractId={c.id} />
+        </TabsContent>
+        <TabsContent value="time">
+          <TimePanel parentType="contract" parentId={c.id} />
         </TabsContent>
       </Tabs>
 
@@ -682,6 +726,7 @@ function Item({
 }
 
 function StatusTrack({ status }: { status: ContractStatus }) {
+  const t = useT();
   const steps: ContractStatus[] = [
     "Draft",
     "Under review",
@@ -711,7 +756,7 @@ function StatusTrack({ status }: { status: ContractStatus }) {
                 : "text-muted-foreground",
             )}
           >
-            {s}
+            {t(s)}
           </span>
         </li>
       ))}

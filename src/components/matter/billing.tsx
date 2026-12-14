@@ -5,10 +5,10 @@ import { addDays, format } from "date-fns";
 import {
   Banknote,
   BadgeCheck,
-  CheckCircle2,
   Clock3,
   Undo2,
   FilePlus2,
+  ListPlus,
   Printer,
   Receipt as ReceiptIcon,
   Send,
@@ -19,6 +19,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -48,6 +49,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { EmptyState, Field, InvoiceStatusBadge } from "@/components/common";
 import {
   fmtDate,
+  fmtDateEn,
   invoiceTotals,
   khmerDate,
   khNum,
@@ -56,20 +58,40 @@ import {
   toUSD,
   uid,
 } from "@/lib/format";
+import { useT } from "@/lib/i18n";
+import {
+  PAYMENT_METHODS,
+  balance,
+  invoiceTotal,
+  nextDue,
+  paidAmount,
+  paymentsOf,
+  receiptFigures,
+  roundMoney,
+  scheduleParts,
+  statusFor,
+  withPayments,
+} from "@/lib/payments";
 import { awaitingApproval, useDB } from "@/lib/store";
 import { needsApproval } from "@/lib/permissions";
-import type { Currency, Invoice, InvoiceLang, LineItem } from "@/lib/types";
+import type { Currency, Invoice, InvoiceLang, LineItem, Payment, PaymentMethod, TimeEntry } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { A4Page } from "./a4-page";
 import { ShareInvoiceBar } from "./share-invoice";
 
-const METHODS: NonNullable<Invoice["paymentMethod"]>[] = [
-  "ABA Pay",
-  "KHQR",
-  "Bank transfer",
-  "Cash",
-  "Cheque",
+type T = ReturnType<typeof useT>;
+
+/** What a preview dialog shows: the invoice, or the receipt for one payment (the last one when no payment is named). */
+export type InvoicePreview = { inv: Invoice; mode: "invoice" | "receipt"; paymentId?: string };
+
+/** The split in the firm's engagement letter. */
+const ENGAGEMENT_SPLIT = [
+  { label: "On signing", percent: 50 },
+  { label: "Before the first hearing", percent: 50 },
 ];
+
+/** Line items made from a time entry keep the entry's id in theirs, so saving and deleting can update the entry. */
+const lineIdFor = (entryId: string) => `te_${entryId}`;
 
 /** Billing tab for a case or contract: invoices, payments and receipts. */
 export function BillingPanel({
@@ -85,6 +107,7 @@ export function BillingPanel({
   billTo: string;
   defaultItems?: Omit<LineItem, "id">[];
 }) {
+  const t = useT();
   const { db } = useDB();
   const invoices = useMemo(
     () =>
@@ -94,22 +117,15 @@ export function BillingPanel({
     [db.invoices, parentId, parentType],
   );
   const [editing, setEditing] = useState<Invoice | null>(null);
-  const [viewing, setViewing] = useState<{
-    inv: Invoice;
-    mode: "invoice" | "receipt";
-  } | null>(null);
+  const [viewing, setViewing] = useState<InvoicePreview | null>(null);
   const [paying, setPaying] = useState<Invoice | null>(null);
   const { nextInvoiceNumber, can } = useDB();
 
   const rate = db.firm.khrRate;
-  const sum = (list: Invoice[]) =>
-    list.reduce(
-      (s, i) => s + toUSD(invoiceTotals(i).total, i.currency, rate),
-      0,
-    );
-  const billed = sum(invoices.filter((i) => i.status !== "Draft"));
-  const paid = sum(invoices.filter((i) => i.status === "Paid"));
-  const outstanding = billed - paid;
+  const issued = invoices.filter((i) => i.status !== "Draft");
+  const billed = issued.reduce((s, i) => s + toUSD(invoiceTotal(i), i.currency, rate), 0);
+  const paid = issued.reduce((s, i) => s + toUSD(paidAmount(i), i.currency, rate), 0);
+  const outstanding = issued.reduce((s, i) => s + toUSD(balance(i), i.currency, rate), 0);
 
   const newInvoice = (): Invoice => ({
     id: uid("i"),
@@ -132,23 +148,22 @@ export function BillingPanel({
   return (
     <div className="grid gap-4">
       <div className="grid gap-3 sm:grid-cols-3">
-        <Stat label="Billed" value={billed} />
-        <Stat label="Paid" value={paid} tone="text-success" />
+        <Stat label={t("Billed")} value={billed} />
+        <Stat label={t("Paid")} value={paid} tone="text-success" />
         <Stat
-          label="Outstanding"
+          label={t("Outstanding")}
           value={outstanding}
           tone={outstanding > 0 ? "text-warning-foreground" : undefined}
         />
       </div>
 
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-muted-foreground">
-          Amounts shown in USD. Riel invoices convert at {rate.toLocaleString()}{" "}
-          ៛ per USD.
+          {t("Amounts shown in USD. Riel invoices convert at {rate} ៛ per USD.", { rate: rate.toLocaleString() })}
         </p>
         {can("billing.create") && (
-          <Button onClick={() => setEditing(newInvoice())}>
-            <FilePlus2 /> New invoice
+          <Button className="w-fit" onClick={() => setEditing(newInvoice())}>
+            <FilePlus2 /> {t("New invoice")}
           </Button>
         )}
       </div>
@@ -156,8 +171,8 @@ export function BillingPanel({
       {invoices.length === 0 ? (
         <EmptyState
           icon={ReceiptIcon}
-          title="No invoices yet"
-          description="Create an invoice, send it, then record the payment to issue a receipt."
+          title={t("No invoices yet")}
+          description={t("Create an invoice, send it, then record each payment to issue a receipt.")}
         />
       ) : (
         <InvoiceTable
@@ -177,7 +192,7 @@ export function BillingPanel({
       <PaymentDialog
         invoice={paying}
         onClose={() => setPaying(null)}
-        onPaid={(inv) => setViewing({ inv, mode: "receipt" })}
+        onPaid={(inv, p) => setViewing({ inv, mode: "receipt", paymentId: p.id })}
       />
       <InvoicePreviewDialog data={viewing} onClose={() => setViewing(null)} />
     </div>
@@ -197,7 +212,7 @@ function Stat({
     <Card className="gap-1 py-4">
       <CardContent className="px-4">
         <p className="text-xs text-muted-foreground">{label}</p>
-        <p className={cn("text-2xl font-semibold", tone)}>
+        <p className={cn("text-2xl font-semibold tabular-nums", tone)}>
           ${(Math.round(value)).toLocaleString("en-US")}
         </p>
       </CardContent>
@@ -207,30 +222,33 @@ function Stat({
 
 /** Shows where an invoice drafted by an assistant or staff member stands. */
 export function ApprovalBadge({ inv }: { inv: Invoice }) {
+  const t = useT();
   const { staff } = useDB();
   const a = inv.approval;
   if (!a) return null;
   if (a.state === "pending")
     return (
       <span className="mt-1 flex items-center gap-1 text-[11px] font-medium text-warning-foreground">
-        <Clock3 className="size-3.5" /> Waiting for approval
+        <Clock3 className="size-3.5" /> {t("Waiting for approval")}
       </span>
     );
   if (a.state === "returned")
     return (
       <span className="mt-1 flex items-center gap-1 text-[11px] font-medium text-destructive">
-        <Undo2 className="size-3.5" /> Returned for changes
+        <Undo2 className="size-3.5" /> {t("Returned for changes")}
       </span>
     );
   return (
     <span className="mt-1 flex items-center gap-1 text-[11px] text-success">
-      <BadgeCheck className="size-3.5" /> Approved{a.by ? ` by ${staff(a.by)?.name.split(" ").slice(-1)[0]}` : ""}
+      <BadgeCheck className="size-3.5" />{" "}
+      {a.by ? t("Approved by {name}", { name: staff(a.by)?.name.split(" ").slice(-1)[0] ?? "" }) : t("Approved")}
     </span>
   );
 }
 
 /** Who can sign off this invoice: the lawyers on its case or contract, or a partner. */
 export function useApprovers(inv: Invoice) {
+  const t = useT();
   const { db } = useDB();
   const lawyerIds =
     (inv.parentType === "case" ? db.cases.find((c) => c.id === inv.parentId) : db.contracts.find((c) => c.id === inv.parentId))?.lawyerIds ?? [];
@@ -238,33 +256,41 @@ export function useApprovers(inv: Invoice) {
     .map((id) => db.staff.find((s) => s.id === id))
     .filter((s) => s && s.access === "Attorney")
     .map((s) => s!.name);
-  return names.length ? `${names.join(" or ")}, or a partner` : "a partner";
+  return names.length ? t("{names}, or a partner", { names: names.join(t(" or ")) }) : t("a partner");
 }
 
 function ReturnInvoiceDialog({ inv, onClose }: { inv: Invoice | null; onClose: () => void }) {
+  const t = useT();
   const { returnInvoice } = useDB();
   const [note, setNote] = useState("");
   return (
     <Dialog open={!!inv} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Return {inv?.number} for changes</DialogTitle>
-          <DialogDescription>Say what needs fixing. The person who drafted it sees your note when they open it.</DialogDescription>
+          <DialogTitle>{t("Return {number} for changes", { number: inv?.number ?? "" })}</DialogTitle>
+          <DialogDescription>{t("Say what needs fixing. The person who drafted it sees your note when they open it.")}</DialogDescription>
         </DialogHeader>
-        <Textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Use the agreed fixed fee of $1,500 for the hearing." autoFocus />
+        <Textarea
+          rows={3}
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          placeholder={t("e.g. Use the agreed fixed fee of $1,500 for the hearing.")}
+          aria-label={t("Note")}
+          autoFocus
+        />
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button
             disabled={!note.trim()}
             onClick={() => {
-              if (inv && returnInvoice(inv.id, note.trim())) toast(`${inv.number} returned with your note`);
+              if (inv && returnInvoice(inv.id, note.trim())) toast(t("{number} returned with your note", { number: inv.number }));
               setNote("");
               onClose();
             }}
           >
-            <Undo2 /> Return
+            <Undo2 /> {t("Return")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -274,25 +300,31 @@ function ReturnInvoiceDialog({ inv, onClose }: { inv: Invoice | null; onClose: (
 
 /** Approve and Return buttons, for an attorney or partner looking at a waiting invoice. */
 export function ApprovalActions({ inv, size = "sm" }: { inv: Invoice; size?: "sm" | "default" }) {
+  const t = useT();
   const { canApprove, approveInvoice } = useDB();
   const [returning, setReturning] = useState<Invoice | null>(null);
   if (inv.approval?.state !== "pending" || !canApprove(inv)) return null;
   return (
     <>
       <Button size={size} variant="ghost" onClick={() => setReturning(inv)}>
-        <Undo2 /> Return
+        <Undo2 /> {t("Return")}
       </Button>
       <Button
         size={size}
         onClick={() => {
-          if (approveInvoice(inv.id)) toast.success(`${inv.number} approved`, { description: "It can now be downloaded and sent." });
+          if (approveInvoice(inv.id)) toast.success(t("{number} approved", { number: inv.number }), { description: t("It can now be downloaded and sent.") });
         }}
       >
-        <BadgeCheck /> Approve
+        <BadgeCheck /> {t("Approve")}
       </Button>
       <ReturnInvoiceDialog inv={returning} onClose={() => setReturning(null)} />
     </>
   );
+}
+
+/** Can a payment be recorded on this invoice now? It must be issued, approved and still owed. */
+export function canTakePayment(inv: Invoice) {
+  return inv.status !== "Draft" && !awaitingApproval(inv) && balance(inv) > 0;
 }
 
 export function InvoiceTable({
@@ -310,6 +342,7 @@ export function InvoiceTable({
   onReceipt: (inv: Invoice) => void;
   showMatter?: boolean;
 }) {
+  const t = useT();
   const { patch, log, legalCase, contract, can } = useDB();
   const edit = can("billing.create");
   const send = can("billing.send");
@@ -318,20 +351,23 @@ export function InvoiceTable({
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>Invoice</TableHead>
+            <TableHead>{t("Invoice")}</TableHead>
             {showMatter && (
-              <TableHead className="hidden @6xl:table-cell">Matter</TableHead>
+              <TableHead className="hidden @6xl:table-cell">{t("Matter")}</TableHead>
             )}
-            <TableHead className="hidden @xl:table-cell">Bill to</TableHead>
-            <TableHead className="hidden @3xl:table-cell">Due</TableHead>
-            <TableHead className="text-right">Total</TableHead>
-            <TableHead>Status</TableHead>
-            <TableHead className="text-right">Actions</TableHead>
+            <TableHead className="hidden @xl:table-cell">{t("Bill to")}</TableHead>
+            <TableHead className="hidden @3xl:table-cell">{t("Due")}</TableHead>
+            <TableHead className="text-right">{t("Total")}</TableHead>
+            <TableHead>{t("Status")}</TableHead>
+            <TableHead className="text-right">{t("Actions")}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {invoices.map((inv) => {
-            const { total } = invoiceTotals(inv);
+            const total = invoiceTotal(inv);
+            const left = balance(inv);
+            const status = statusFor(inv);
+            const hasPayments = paymentsOf(inv).length > 0;
             const matter =
               inv.parentType === "case"
                 ? legalCase(inv.parentId)
@@ -369,21 +405,26 @@ export function InvoiceTable({
                 <TableCell className="hidden text-muted-foreground @3xl:table-cell">
                   {fmtDate(inv.dueDate)}
                 </TableCell>
-                <TableCell className="text-right font-medium tabular-nums">
-                  {money(total, inv.currency)}
+                <TableCell className="text-right tabular-nums">
+                  <span className="font-medium">{money(total, inv.currency)}</span>
+                  {hasPayments && left > 0 && (
+                    <p className="text-[11px] text-muted-foreground">
+                      {t("{amount} left", { amount: money(left, inv.currency) })}
+                    </p>
+                  )}
                 </TableCell>
                 <TableCell>
-                  <InvoiceStatusBadge status={inv.status} />
+                  <InvoiceStatusBadge status={status} />
                   <ApprovalBadge inv={inv} />
                   {(() => {
                     const last = inv.shares?.filter((x) => x.via !== "Copied" && x.via !== "Other" && !x.receipt).at(-1);
                     return last && !awaitingApproval(inv) ? (
-                      <p className="mt-1 text-[11px] text-muted-foreground">via {last.via}</p>
+                      <p className="mt-1 text-[11px] text-muted-foreground">{t("via {channel}", { channel: last.via })}</p>
                     ) : null;
                   })()}
                 </TableCell>
                 <TableCell>
-                  <div className="flex justify-end gap-1">
+                  <div className="flex flex-wrap justify-end gap-1">
                     {inv.status === "Draft" && <ApprovalActions inv={inv} />}
                     {edit && inv.status === "Draft" && (
                       <>
@@ -392,44 +433,43 @@ export function InvoiceTable({
                           variant="ghost"
                           onClick={() => onEdit(inv)}
                         >
-                          Edit
+                          {t("Edit")}
                         </Button>
                         {send && !awaitingApproval(inv) && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => {
-                            patch("invoices", inv.id, { status: "Sent" });
-                            log(
-                              `Invoice ${inv.number} marked as sent to ${inv.billTo}`,
-                              "billing",
-                              `${inv.parentType}-${inv.parentId}`,
-                            );
-                            toast.success(`${inv.number} marked as sent`);
-                          }}
-                        >
-                          <Send /> Mark sent
-                        </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              if (!patch("invoices", inv.id, { status: "Sent" })) return;
+                              log(
+                                `Invoice ${inv.number} marked as sent to ${inv.billTo}`,
+                                "billing",
+                                `${inv.parentType}-${inv.parentId}`,
+                              );
+                              toast.success(t("{number} marked as sent", { number: inv.number }));
+                            }}
+                          >
+                            <Send /> {t("Mark sent")}
+                          </Button>
                         )}
                       </>
                     )}
-                    {send &&
-                      (inv.status === "Sent" || inv.status === "Overdue") && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => onPay(inv)}
-                        >
-                          <Banknote /> Record payment
-                        </Button>
-                      )}
-                    {inv.status === "Paid" && (
+                    {send && canTakePayment(inv) && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => onPay(inv)}
+                      >
+                        <Banknote /> {t("Record payment")}
+                      </Button>
+                    )}
+                    {hasPayments && (
                       <Button
                         size="sm"
                         variant="outline"
                         onClick={() => onReceipt(inv)}
                       >
-                        <ReceiptIcon /> Receipt
+                        <ReceiptIcon /> {t("Receipt")}
                       </Button>
                     )}
                   </div>
@@ -443,6 +483,26 @@ export function InvoiceTable({
   );
 }
 
+/** Converts an amount from a time entry's currency to the invoice's. */
+function convert(amount: number, from: Currency, to: Currency, khrRate: number) {
+  if (from === to) return amount;
+  return to === "USD" ? amount / khrRate : amount * khrRate;
+}
+
+/** The line item a time entry or expense becomes on an invoice. */
+function lineFromEntry(e: TimeEntry, currency: Currency, khrRate: number, staffName: string): LineItem {
+  const rate = roundMoney(convert(e.rate, e.currency, currency, khrRate), currency);
+  if (e.kind === "Expense") {
+    return { id: lineIdFor(e.id), description: `${e.description} (disbursement)`, qty: 1, rate };
+  }
+  return {
+    id: lineIdFor(e.id),
+    description: `${e.description} (${staffName}, ${fmtDateEn(e.date)})`,
+    qty: e.hours ?? 0,
+    rate,
+  };
+}
+
 export function InvoiceEditorDialog({
   invoice,
   onClose,
@@ -452,8 +512,10 @@ export function InvoiceEditorDialog({
   onClose: () => void;
   onSaved?: (inv: Invoice) => void;
 }) {
-  const { upsert, remove, log, db, access, can, staff } = useDB();
+  const t = useT();
+  const { upsert, remove, patch, log, db, access, can, staff } = useDB();
   const [draft, setDraft] = useState<Invoice | null>(invoice);
+  const [picking, setPicking] = useState(false);
   const asks = needsApproval(access);
   const [lastId, setLastId] = useState(invoice?.id);
   if (invoice?.id !== lastId) {
@@ -461,7 +523,8 @@ export function InvoiceEditorDialog({
     setDraft(invoice);
   }
   if (!draft) return <Dialog open={false} />;
-  const exists = db.invoices.some((i) => i.id === draft.id);
+  const saved = db.invoices.find((i) => i.id === draft.id);
+  const exists = !!saved;
   const set = <K extends keyof Invoice>(k: K, v: Invoice[K]) =>
     setDraft({ ...draft, [k]: v });
   const setItem = (id: string, p: Partial<LineItem>) =>
@@ -469,64 +532,132 @@ export function InvoiceEditorDialog({
       "items",
       draft.items.map((i) => (i.id === id ? { ...i, ...p } : i)),
     );
-  const t = invoiceTotals(draft);
+  const totals = invoiceTotals(draft);
+  const schedule = draft.schedule ?? [];
+  const schedulePercent = schedule.reduce((s, p) => s + (Number(p.percent) || 0), 0);
+  const setPart = (i: number, p: Partial<{ label: string; percent: number }>) =>
+    set("schedule", schedule.map((x, n) => (n === i ? { ...x, ...p } : x)));
+
+  // Unbilled billable time and expenses on this case or contract. An entry whose invoice no longer exists counts as unbilled.
+  const invoiceIds = new Set(db.invoices.map((i) => i.id));
+  const onDraft = new Set(draft.items.map((i) => i.id));
+  const unbilled = db.time.filter(
+    (e) =>
+      e.parentType === draft.parentType &&
+      e.parentId === draft.parentId &&
+      e.billable &&
+      (!e.invoiceId || !invoiceIds.has(e.invoiceId)) &&
+      !onDraft.has(lineIdFor(e.id)),
+  );
+  const canBillTime = can("matters.edit");
+
+  /** Links time entries to this invoice when their line is on it, and frees those whose line was taken off. */
+  const syncTime = (inv: Invoice, before?: Invoice) => {
+    if (!canBillTime) return;
+    const now = new Set(inv.items.map((i) => i.id));
+    const was = new Set((before?.items ?? []).map((i) => i.id));
+    for (const e of db.time) {
+      const line = lineIdFor(e.id);
+      if (now.has(line) && e.invoiceId !== inv.id) patch("time", e.id, { invoiceId: inv.id });
+      else if (!now.has(line) && was.has(line) && e.invoiceId === inv.id) patch("time", e.id, { invoiceId: undefined });
+    }
+  };
+
+  const save = () => {
+    if (!draft.billTo.trim()) return toast.error(t("Add who the invoice is for"));
+    if (!draft.items.some((i) => i.description.trim() && i.qty * i.rate > 0))
+      return toast.error(t("Add at least one line with an amount"));
+    const parts = schedule.filter((p) => p.label.trim() || p.percent);
+    if (parts.length && Math.abs(parts.reduce((s, p) => s + (Number(p.percent) || 0), 0) - 100) > 0.001)
+      return toast.error(t("The payment schedule has to add up to 100%"));
+    const next: Invoice = {
+      ...draft,
+      schedule: parts.length ? parts.map((p) => ({ label: p.label.trim() || t("Part"), percent: Number(p.percent) })) : undefined,
+    };
+    if (!upsert("invoices", next)) return;
+    syncTime(next, saved);
+    if (!exists)
+      log(
+        `Invoice ${next.number} created for ${next.billTo}`,
+        "billing",
+        `${next.parentType}-${next.parentId}`,
+      );
+    toast.success(
+      asks ? t("{number} sent for approval", { number: next.number }) : t("Invoice {number} saved", { number: next.number }),
+      asks ? { description: t("You can preview it now. Download and sending open once it's approved.") } : undefined,
+    );
+    onClose();
+    onSaved?.(next);
+  };
+
+  const del = () => {
+    if (!remove("invoices", draft.id)) return;
+    if (canBillTime) {
+      for (const e of db.time) if (e.invoiceId === draft.id) patch("time", e.id, { invoiceId: undefined });
+    }
+    onClose();
+    toast(t("Invoice deleted"));
+  };
 
   return (
     <Dialog open={!!invoice} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-3xl">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>
-            {exists ? "Edit" : "New"} invoice{" "}
+            {exists ? t("Edit invoice") : t("New invoice")}{" "}
             <span className="font-mono text-muted-foreground">
               {draft.number}
             </span>
           </DialogTitle>
           <DialogDescription>
             {asks
-              ? "Line items, currency and VAT. When you save, it goes to an attorney or partner to approve before anyone can download or send it."
-              : "Line items, currency and VAT. Saved as a draft until you mark it sent."}
+              ? t("Line items, currency and VAT. When you save, it goes to an attorney or partner to approve before anyone can download or send it.")
+              : t("Line items, currency and VAT. Saved as a draft until you mark it sent.")}
           </DialogDescription>
         </DialogHeader>
         {draft.approval?.state === "returned" && (
           <div className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
             <p className="font-medium">
-              Returned by {staff(draft.approval.by)?.name ?? "an approver"}
+              {t("Returned by {name}", { name: staff(draft.approval.by)?.name ?? t("an approver") })}
             </p>
             <p className="text-muted-foreground">{draft.approval.note}</p>
           </div>
         )}
         <div className="grid gap-4 sm:grid-cols-4">
-          <Field label="Bill to" className="sm:col-span-2">
+          <Field label={t("Bill to")} htmlFor="inv-billto" className="sm:col-span-2">
             <Input
+              id="inv-billto"
               value={draft.billTo}
               onChange={(e) => set("billTo", e.target.value)}
             />
           </Field>
-          <Field label="Issue date">
+          <Field label={t("Issue date")} htmlFor="inv-issue">
             <Input
+              id="inv-issue"
               type="date"
               value={draft.issueDate}
               onChange={(e) => set("issueDate", e.target.value)}
             />
           </Field>
-          <Field label="Due date">
+          <Field label={t("Due date")} htmlFor="inv-due">
             <Input
+              id="inv-due"
               type="date"
               value={draft.dueDate}
               onChange={(e) => set("dueDate", e.target.value)}
             />
           </Field>
-          <Field label="Currency">
+          <Field label={t("Currency")}>
             <Select
               value={draft.currency}
               onValueChange={(v) => set("currency", v as Currency)}
             >
-              <SelectTrigger>
+              <SelectTrigger aria-label={t("Currency")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="USD">US dollar (USD)</SelectItem>
-                <SelectItem value="KHR">Khmer riel (KHR ៛)</SelectItem>
+                <SelectItem value="USD">{t("US dollar (USD)")}</SelectItem>
+                <SelectItem value="KHR">{t("Khmer riel (KHR ៛)")}</SelectItem>
               </SelectContent>
             </Select>
           </Field>
@@ -537,17 +668,17 @@ export function InvoiceEditorDialog({
               onCheckedChange={(v) => set("vat", v)}
             />
             <label htmlFor="vat" className="text-sm">
-              Add VAT 10%
+              {t("Add VAT 10%")}
             </label>
           </div>
         </div>
 
         <div className="rounded-lg border">
           <div className="hidden grid-cols-[1fr_80px_130px_120px_36px] gap-2 border-b bg-muted/40 px-3 py-2 text-xs text-muted-foreground sm:grid">
-            <span>Description</span>
-            <span>Qty / hrs</span>
-            <span>Rate ({draft.currency})</span>
-            <span className="text-right">Amount</span>
+            <span>{t("Description")}</span>
+            <span>{t("Qty / hrs")}</span>
+            <span>{t("Rate ({currency})", { currency: draft.currency })}</span>
+            <span className="text-right">{t("Amount")}</span>
             <span />
           </div>
           <div className="grid gap-2 p-3">
@@ -561,26 +692,29 @@ export function InvoiceEditorDialog({
                   onChange={(e) =>
                     setItem(it.id, { description: e.target.value })
                   }
-                  placeholder="e.g. Court appearance"
+                  placeholder={t("e.g. Court appearance")}
+                  aria-label={t("Description")}
                   className="col-span-2 sm:col-span-1"
                 />
                 <Input
                   type="number"
                   min={0}
+                  step="any"
                   value={it.qty}
                   onChange={(e) =>
                     setItem(it.id, { qty: Number(e.target.value) })
                   }
-                  aria-label="Quantity"
+                  aria-label={t("Quantity")}
                 />
                 <Input
                   type="number"
                   min={0}
+                  step="any"
                   value={it.rate}
                   onChange={(e) =>
                     setItem(it.id, { rate: Number(e.target.value) })
                   }
-                  aria-label="Rate"
+                  aria-label={t("Rate")}
                 />
                 <span className="text-right text-sm tabular-nums">
                   {money(it.qty * it.rate, draft.currency)}
@@ -594,92 +728,283 @@ export function InvoiceEditorDialog({
                       draft.items.filter((i) => i.id !== it.id),
                     )
                   }
-                  aria-label="Remove line"
+                  aria-label={t("Remove line")}
                 >
                   <Trash2 />
                 </Button>
               </div>
             ))}
-            <Button
-              variant="ghost"
-              size="sm"
-              className="w-fit"
-              onClick={() =>
-                set("items", [
-                  ...draft.items,
-                  { id: uid("li"), description: "", qty: 1, rate: 0 },
-                ])
-              }
-            >
-              <Plus /> Add line
-            </Button>
+            <div className="flex flex-wrap gap-1">
+              <Button
+                variant="ghost"
+                size="sm"
+                className="w-fit"
+                onClick={() =>
+                  set("items", [
+                    ...draft.items,
+                    { id: uid("li"), description: "", qty: 1, rate: 0 },
+                  ])
+                }
+              >
+                <Plus /> {t("Add line")}
+              </Button>
+              {canBillTime && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="w-fit"
+                  disabled={unbilled.length === 0}
+                  onClick={() => setPicking(true)}
+                >
+                  <ListPlus />{" "}
+                  {unbilled.length
+                    ? t("Add unbilled time and expenses ({n})", { n: unbilled.length })
+                    : t("No unbilled time or expenses")}
+                </Button>
+              )}
+            </div>
           </div>
           <div className="grid gap-1 border-t px-3 py-3 text-sm sm:ml-auto sm:w-72">
-            <Row label="Subtotal" value={money(t.subtotal, draft.currency)} />
+            <Row label={t("Subtotal")} value={money(totals.subtotal, draft.currency)} />
             {draft.vat && (
-              <Row label="VAT 10%" value={money(t.vat, draft.currency)} />
+              <Row label={t("VAT 10%")} value={money(totals.vat, draft.currency)} />
             )}
-            <Row label="Total" value={money(t.total, draft.currency)} strong />
+            <Row label={t("Total")} value={money(totals.total, draft.currency)} strong />
             <Row
-              label={draft.currency === "USD" ? "In riel" : "In USD"}
+              label={draft.currency === "USD" ? t("In riel") : t("In USD")}
               value={
                 draft.currency === "USD"
-                  ? money(t.total * db.firm.khrRate, "KHR")
-                  : money(t.total / db.firm.khrRate, "USD")
+                  ? money(totals.total * db.firm.khrRate, "KHR")
+                  : money(totals.total / db.firm.khrRate, "USD")
               }
               muted
             />
           </div>
         </div>
-        <Field label="Notes on invoice">
+
+        <div className="grid gap-3 rounded-lg border p-3">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <p className="text-sm font-medium">{t("Payment schedule")}</p>
+              <p className="text-xs text-muted-foreground">
+                {t("Optional. Splits the total into parts, printed on the invoice.")}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-1">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => set("schedule", ENGAGEMENT_SPLIT.map((p) => ({ ...p, label: p.label })))}
+              >
+                {t("50% on signing, 50% before the first hearing")}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => set("schedule", [...schedule, { label: "", percent: Math.max(0, 100 - schedulePercent) }])}
+              >
+                <Plus /> {t("Add a part")}
+              </Button>
+            </div>
+          </div>
+          {schedule.length > 0 && (
+            <>
+              <ul className="grid gap-2">
+                {schedule.map((p, i) => (
+                  <li key={i} className="grid grid-cols-[1fr_88px_36px] items-center gap-2 sm:grid-cols-[1fr_96px_120px_36px]">
+                    <Input
+                      value={p.label}
+                      onChange={(e) => setPart(i, { label: e.target.value })}
+                      placeholder={t("e.g. On signing")}
+                      aria-label={t("When this part is due")}
+                    />
+                    <div className="relative">
+                      <Input
+                        type="number"
+                        min={0}
+                        max={100}
+                        step="any"
+                        value={p.percent}
+                        onChange={(e) => setPart(i, { percent: Number(e.target.value) })}
+                        aria-label={t("Percent of the total")}
+                        className="pr-7"
+                      />
+                      <span className="pointer-events-none absolute top-2 right-2.5 text-sm text-muted-foreground">%</span>
+                    </div>
+                    <span className="hidden text-right text-sm tabular-nums sm:block">
+                      {money((totals.total * (Number(p.percent) || 0)) / 100, draft.currency)}
+                    </span>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      onClick={() => set("schedule", schedule.filter((_, n) => n !== i))}
+                      aria-label={t("Remove part")}
+                    >
+                      <Trash2 />
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+              <p className={cn("text-xs tabular-nums", Math.abs(schedulePercent - 100) > 0.001 ? "text-destructive" : "text-muted-foreground")}>
+                {t("Parts add up to {n}%", { n: Math.round(schedulePercent * 100) / 100 })}
+              </p>
+            </>
+          )}
+        </div>
+
+        <Field label={t("Notes on invoice")} htmlFor="inv-notes">
           <Textarea
+            id="inv-notes"
             rows={2}
             value={draft.notes ?? ""}
             onChange={(e) => set("notes", e.target.value)}
-            placeholder="Payment by ABA Pay, KHQR or bank transfer to the account below."
+            placeholder={t("Payment by ABA Pay, KHQR or bank transfer to the account below.")}
           />
         </Field>
-        <DialogFooter className="sm:justify-between">
+        <DialogFooter className="gap-2 sm:justify-between">
           {exists && can("billing.delete") ? (
             <Button
               variant="ghost"
               className="text-destructive"
-              onClick={() => {
-                remove("invoices", draft.id);
-                onClose();
-                toast("Invoice deleted");
-              }}
+              onClick={del}
             >
-              <Trash2 /> Delete draft
+              <Trash2 /> {t("Delete draft")}
             </Button>
           ) : (
             <span />
           )}
-          <div className="flex gap-2">
+          <div className="flex flex-col-reverse gap-2 sm:flex-row">
             <Button variant="outline" onClick={onClose}>
-              Cancel
+              {t("Cancel")}
+            </Button>
+            <Button onClick={save}>
+              {asks ? t("Save and send for approval") : t("Save and preview")}
+            </Button>
+          </div>
+        </DialogFooter>
+        <UnbilledPicker
+          open={picking}
+          entries={unbilled}
+          currency={draft.currency}
+          onClose={() => setPicking(false)}
+          onAdd={(lines) => {
+            // Drop an empty starter line so the invoice only lists real work.
+            const kept = draft.items.filter((i) => i.description.trim() || i.qty * i.rate > 0);
+            set("items", [...kept, ...lines]);
+            setPicking(false);
+          }}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Lists a matter's unbilled time and expenses to tick and put on the invoice. */
+function UnbilledPicker({
+  open,
+  entries,
+  currency,
+  onClose,
+  onAdd,
+}: {
+  open: boolean;
+  entries: TimeEntry[];
+  currency: Currency;
+  onClose: () => void;
+  onAdd: (lines: LineItem[]) => void;
+}) {
+  const t = useT();
+  const { db, staff } = useDB();
+  const rate = db.firm.khrRate;
+  const [picked, setPicked] = useState<Set<string> | null>(null);
+  // Everything is ticked until the person changes it.
+  const sel = picked ?? new Set(entries.map((e) => e.id));
+  const toggle = (id: string, on: boolean) => {
+    const next = new Set(sel);
+    if (on) next.add(id);
+    else next.delete(id);
+    setPicked(next);
+  };
+  const amountOf = (e: TimeEntry) => (e.kind === "Time" ? (e.hours ?? 0) * e.rate : e.rate);
+  const chosen = entries.filter((e) => sel.has(e.id));
+  const converted = chosen.some((e) => e.currency !== currency);
+  const sum = chosen.reduce((s, e) => s + convert(amountOf(e), e.currency, currency, rate), 0);
+  const close = () => {
+    setPicked(null);
+    onClose();
+  };
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && close()}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle>{t("Add unbilled time and expenses")}</DialogTitle>
+          <DialogDescription>
+            {t("Billable work on this matter that is not on an invoice yet. Tick what to bill.")}
+          </DialogDescription>
+        </DialogHeader>
+        <label className="flex items-center gap-2 text-sm">
+          <Checkbox
+            checked={chosen.length === entries.length ? true : chosen.length ? "indeterminate" : false}
+            onCheckedChange={(v) => setPicked(v ? new Set(entries.map((e) => e.id)) : new Set())}
+          />
+          {t("Select all")}
+        </label>
+        <ul className="divide-y rounded-lg border">
+          {entries.map((e) => {
+            const who = staff(e.staffId)?.name ?? "";
+            const amount = amountOf(e);
+            return (
+              <li key={e.id}>
+                <label className="flex cursor-pointer items-start gap-3 px-3 py-2.5">
+                  <Checkbox
+                    className="mt-0.5"
+                    checked={sel.has(e.id)}
+                    onCheckedChange={(v) => toggle(e.id, !!v)}
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm">{e.description}</span>
+                    <span className="block text-xs text-muted-foreground">
+                      {e.kind === "Time"
+                        ? t("{hours} h at {rate} · {name} · {date}", { hours: e.hours ?? 0, rate: money(e.rate, e.currency), name: who, date: fmtDate(e.date) })
+                        : t("Expense · {category} · {name} · {date}", { category: e.category ? t(e.category) : t("Other"), name: who, date: fmtDate(e.date) })}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-right text-sm tabular-nums">
+                    {money(amount, e.currency)}
+                    {e.currency !== currency && (
+                      <span className="block text-xs text-muted-foreground">
+                        {money(roundMoney(convert(amount, e.currency, currency, rate), currency), currency)}
+                      </span>
+                    )}
+                  </span>
+                </label>
+              </li>
+            );
+          })}
+        </ul>
+        {converted && (
+          <p className="text-xs text-muted-foreground">
+            {currency === "USD"
+              ? t("Riel amounts are converted to US dollars at {rate} ៛ per USD.", { rate: rate.toLocaleString() })
+              : t("Dollar amounts are converted to riel at {rate} ៛ per USD.", { rate: rate.toLocaleString() })}
+          </p>
+        )}
+        <DialogFooter className="items-center gap-2 sm:justify-between">
+          <span className="text-sm tabular-nums text-muted-foreground">
+            {t("{n} selected · {amount}", { n: chosen.length, amount: money(sum, currency) })}
+          </span>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row">
+            <Button variant="outline" onClick={close}>
+              {t("Cancel")}
             </Button>
             <Button
+              disabled={!chosen.length}
               onClick={() => {
-                if (!draft.billTo.trim()) return toast.error("Add who the invoice is for");
-                if (!draft.items.some((i) => i.description.trim() && i.qty * i.rate > 0))
-                  return toast.error("Add at least one line with an amount");
-                if (!upsert("invoices", draft)) return;
-                if (!exists)
-                  log(
-                    `Invoice ${draft.number} created for ${draft.billTo}`,
-                    "billing",
-                    `${draft.parentType}-${draft.parentId}`,
-                  );
-                toast.success(
-                  asks ? `${draft.number} sent for approval` : `Invoice ${draft.number} saved`,
-                  asks ? { description: "You can preview it now. Download and sending open once it's approved." } : undefined,
-                );
-                onClose();
-                onSaved?.(draft);
+                onAdd(chosen.map((e) => lineFromEntry(e, currency, rate, staff(e.staffId)?.name ?? "")));
+                setPicked(null);
               }}
             >
-              {asks ? "Save and send for approval" : "Save and preview"}
+              <Plus /> {t("Add to invoice")}
             </Button>
           </div>
         </DialogFooter>
@@ -713,6 +1038,7 @@ function Row({
   );
 }
 
+/** Records one payment on an invoice, full or partial, and issues its receipt. */
 export function PaymentDialog({
   invoice,
   onClose,
@@ -720,81 +1046,291 @@ export function PaymentDialog({
 }: {
   invoice: Invoice | null;
   onClose: () => void;
-  onPaid?: (inv: Invoice) => void;
+  onPaid?: (inv: Invoice, payment: Payment) => void;
 }) {
-  const { upsert, log, nextReceiptNumber } = useDB();
-  const [method, setMethod] =
-    useState<NonNullable<Invoice["paymentMethod"]>>("ABA Pay");
-  const [date, setDate] = useState(todayISO());
-  if (!invoice) return <Dialog open={false} />;
-  const { total } = invoiceTotals(invoice);
+  const t = useT();
+  const { db, me, patch, log, guard, audit, nextReceiptNumber } = useDB();
+  const live = invoice ? (db.invoices.find((i) => i.id === invoice.id) ?? invoice) : null;
+  const [form, setForm] = useState<{ key?: string; amount: string; method: PaymentMethod; date: string; note: string; deposit: boolean }>({
+    amount: "",
+    method: "ABA Pay",
+    date: todayISO(),
+    note: "",
+    deposit: false,
+  });
+  if (!live) return <Dialog open={false} />;
+  const next = nextDue(live);
+  // Start each invoice with the next scheduled part, or the balance.
+  const key = live.id;
+  const f =
+    form.key === key
+      ? form
+      : { key, amount: String(next.amount), method: form.method, date: todayISO(), note: "", deposit: next.first && !!live.schedule?.length };
+  const set = (p: Partial<typeof f>) => setForm({ ...f, ...p });
+  const total = invoiceTotal(live);
+  const left = balance(live);
+  const amount = roundMoney(Number(f.amount) || 0, live.currency);
+  const after = Math.max(0, roundMoney(left - amount, live.currency));
+
+  const record = () => {
+    if (!guard("billing.send", "record payments")) return;
+    if (awaitingApproval(live)) {
+      toast.error(t("{number} is waiting for approval", { number: live.number }), { description: t("An attorney or partner has to approve it first.") });
+      return;
+    }
+    if (!(amount > 0)) return toast.error(t("Enter the amount received"));
+    if (amount - left > (live.currency === "KHR" ? 1 : 0.005))
+      return toast.error(t("That is more than the balance of {amount}", { amount: money(left, live.currency) }));
+    if (!f.date) return toast.error(t("Add the payment date"));
+    const payment: Payment = {
+      id: uid("pay"),
+      amount: Math.min(amount, left),
+      date: f.date,
+      method: f.method,
+      receiptNumber: nextReceiptNumber(),
+      by: me.id,
+      note: f.note.trim() || undefined,
+      deposit: f.deposit || undefined,
+    };
+    const updated = withPayments(live, [...paymentsOf(live).filter((p) => !p.id.startsWith("legacy-")), payment]);
+    if (
+      !patch("invoices", live.id, {
+        payments: updated.payments,
+        status: updated.status,
+        paidAt: updated.paidAt,
+        receiptNumber: updated.receiptNumber,
+        paymentMethod: updated.paymentMethod,
+      })
+    )
+      return;
+    audit({
+      action: "update",
+      entity: "Invoice",
+      entityId: live.id,
+      label: live.number,
+      summary: `Recorded ${payment.deposit ? "a deposit" : "a payment"} of ${money(payment.amount, live.currency)} on ${live.number}, receipt ${payment.receiptNumber}`,
+      link: `${live.parentType}-${live.parentId}`,
+    });
+    log(
+      `Receipt ${payment.receiptNumber} issued to ${live.billTo} for ${money(payment.amount, live.currency)}`,
+      "billing",
+      `${live.parentType}-${live.parentId}`,
+    );
+    toast.success(t("Payment of {amount} recorded. Receipt {number} is ready.", { amount: money(payment.amount, live.currency), number: payment.receiptNumber }));
+    setForm({ ...f, key: undefined });
+    onClose();
+    onPaid?.(updated, payment);
+  };
+
+  const cancel = () => {
+    setForm({ ...f, key: undefined });
+    onClose();
+  };
+
   return (
-    <Dialog open={!!invoice} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
+    <Dialog open={!!invoice} onOpenChange={(o) => !o && cancel()}>
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Record payment</DialogTitle>
+          <DialogTitle>{t("Record payment")}</DialogTitle>
           <DialogDescription>
-            {invoice.number} · {invoice.billTo} ·{" "}
-            {money(total, invoice.currency)}
+            {live.number} · {live.billTo}
           </DialogDescription>
         </DialogHeader>
+        <dl className="grid grid-cols-3 gap-2 rounded-lg bg-muted/50 p-3 text-sm">
+          <div>
+            <dt className="text-xs text-muted-foreground">{t("Total")}</dt>
+            <dd className="font-medium tabular-nums">{money(total, live.currency)}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">{t("Paid so far")}</dt>
+            <dd className="font-medium tabular-nums">{money(paidAmount(live), live.currency)}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">{t("Balance due")}</dt>
+            <dd className="font-medium tabular-nums">{money(left, live.currency)}</dd>
+          </div>
+        </dl>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Paid by">
-            <Select
-              value={method}
-              onValueChange={(v) => setMethod(v as typeof method)}
-            >
-              <SelectTrigger>
+          <Field
+            label={t("Amount received ({currency})", { currency: live.currency })}
+            htmlFor="pay-amount"
+            className="sm:col-span-2"
+            hint={
+              after > 0
+                ? t("{amount} will be left to pay.", { amount: money(after, live.currency) })
+                : t("This pays the invoice in full.")
+            }
+          >
+            <Input
+              id="pay-amount"
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step="any"
+              value={f.amount}
+              onChange={(e) => set({ amount: e.target.value })}
+            />
+            <div className="flex flex-wrap gap-1">
+              {next.label && next.amount < left && (
+                <Button size="sm" variant="outline" type="button" onClick={() => set({ amount: String(next.amount) })}>
+                  {t("Next part: {label}", { label: scheduleLabel(next.label, t) })} · {money(next.amount, live.currency)}
+                </Button>
+              )}
+              <Button size="sm" variant="outline" type="button" onClick={() => set({ amount: String(left) })}>
+                {t("Full balance")} · {money(left, live.currency)}
+              </Button>
+            </div>
+          </Field>
+          <Field label={t("Paid by")}>
+            <Select value={f.method} onValueChange={(v) => set({ method: v as PaymentMethod })}>
+              <SelectTrigger aria-label={t("Paid by")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {METHODS.map((m) => (
+                {PAYMENT_METHODS.map((m) => (
                   <SelectItem key={m} value={m}>
-                    {m}
+                    {t(m)}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </Field>
-          <Field label="Payment date">
+          <Field label={t("Payment date")} htmlFor="pay-date">
+            <Input id="pay-date" type="date" value={f.date} onChange={(e) => set({ date: e.target.value })} />
+          </Field>
+          <Field label={t("Note (optional)")} htmlFor="pay-note" className="sm:col-span-2">
             <Input
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
+              id="pay-note"
+              value={f.note}
+              onChange={(e) => set({ note: e.target.value })}
+              placeholder={t("e.g. ABA transaction reference")}
             />
           </Field>
+          <label className="flex items-center justify-between gap-3 text-sm sm:col-span-2">
+            <span>
+              {t("This is a deposit")}
+              <span className="block text-xs text-muted-foreground">{t("Money taken before the work starts, such as the part due on signing.")}</span>
+            </span>
+            <Switch checked={f.deposit} onCheckedChange={(v) => set({ deposit: v })} aria-label={t("This is a deposit")} />
+          </label>
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
-            Cancel
+          <Button variant="outline" onClick={cancel}>
+            {t("Cancel")}
           </Button>
-          <Button
-            onClick={() => {
-              const paid: Invoice = {
-                ...invoice,
-                status: "Paid",
-                paidAt: date,
-                paymentMethod: method,
-                receiptNumber: nextReceiptNumber(),
-              };
-              upsert("invoices", paid);
-              log(
-                `Receipt ${paid.receiptNumber} issued to ${paid.billTo}`,
-                "billing",
-                `${paid.parentType}-${paid.parentId}`,
-              );
-              toast.success(
-                `Payment recorded. Receipt ${paid.receiptNumber} ready.`,
-              );
-              onClose();
-              onPaid?.(paid);
-            }}
-          >
-            <CheckCircle2 /> Mark paid and issue receipt
+          <Button onClick={record}>
+            <ReceiptIcon /> {t("Record and issue receipt")}
           </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Known schedule labels in Khmer, for the screen and the Khmer print. Labels typed by the firm print as typed. */
+const SCHEDULE_KH: Record<string, string> = {
+  "On signing": "នៅពេលចុះហត្ថលេខា",
+  "Before the first hearing": "មុនសវនាការលើកដំបូង",
+  "On sending": "នៅពេលផ្ញើវិក្កយបត្រ",
+  "After the trial hearing": "បន្ទាប់ពីសវនាការជំនុំជម្រះ",
+  "On filing": "នៅពេលដាក់ពាក្យបណ្ដឹង",
+  Part: "ផ្នែក",
+};
+function scheduleLabel(label: string, t: T) {
+  return t(label);
+}
+
+/** Payments on an invoice, on screen: each one's receipt, and undo for people who can delete. */
+function PaymentsList({
+  inv,
+  onReceipt,
+}: {
+  inv: Invoice;
+  onReceipt: (paymentId: string) => void;
+}) {
+  const t = useT();
+  const { can, guard, patch, audit, log, staff } = useDB();
+  const [confirming, setConfirming] = useState<Payment | null>(null);
+  const list = paymentsOf(inv);
+  if (!list.length) return null;
+  const undo = (p: Payment) => {
+    if (!guard("billing.delete", "undo payments")) return;
+    const updated = withPayments(inv, paymentsOf(inv).filter((x) => x.id !== p.id));
+    if (
+      !patch("invoices", inv.id, {
+        payments: updated.payments,
+        status: updated.status,
+        paidAt: updated.paidAt,
+        receiptNumber: updated.receiptNumber,
+        paymentMethod: updated.paymentMethod,
+      })
+    )
+      return;
+    audit({
+      action: "delete",
+      entity: "Invoice",
+      entityId: inv.id,
+      label: inv.number,
+      summary: `Removed payment of ${money(p.amount, inv.currency)} (receipt ${p.receiptNumber}) from ${inv.number}`,
+      link: `${inv.parentType}-${inv.parentId}`,
+    });
+    log(`Payment ${p.receiptNumber} removed from ${inv.number}`, "billing", `${inv.parentType}-${inv.parentId}`);
+    toast(t("Payment {number} removed", { number: p.receiptNumber }));
+    setConfirming(null);
+  };
+  return (
+    <div className="no-print rounded-lg border">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b px-3 py-2">
+        <p className="text-sm font-medium">{t("Payments")}</p>
+        <p className="text-xs text-muted-foreground tabular-nums">
+          {t("Paid so far")} {money(paidAmount(inv), inv.currency)} · {t("Balance due")} {money(balance(inv), inv.currency)}
+        </p>
+      </div>
+      <ul className="divide-y">
+        {list.map((p) => (
+          <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
+            <span className="min-w-0 flex-1">
+              <span className="font-mono text-xs">{p.receiptNumber}</span>{" "}
+              {p.deposit && <Badge variant="outline" className="ml-1">{t("Deposit")}</Badge>}
+              <span className="block text-xs text-muted-foreground">
+                {fmtDate(p.date)} · {t(p.method)}
+                {p.by && staff(p.by) ? ` · ${staff(p.by)!.name}` : ""}
+                {p.note ? ` · ${p.note}` : ""}
+              </span>
+            </span>
+            <span className="font-medium tabular-nums">{money(p.amount, inv.currency)}</span>
+            <span className="flex gap-1">
+              <Button size="sm" variant="ghost" onClick={() => onReceipt(p.id)}>
+                <ReceiptIcon /> {t("Receipt")}
+              </Button>
+              {can("billing.delete") && !p.id.startsWith("legacy-") && (
+                <Button size="icon-sm" variant="ghost" aria-label={t("Remove payment {number}", { number: p.receiptNumber })} onClick={() => setConfirming(p)}>
+                  <Trash2 />
+                </Button>
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <Dialog open={!!confirming} onOpenChange={(o) => !o && setConfirming(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t("Remove payment {number}?", { number: confirming?.receiptNumber ?? "" })}</DialogTitle>
+            <DialogDescription>
+              {t("Use this when a payment was recorded by mistake. The balance and status go back, and the receipt number is not used again.")}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirming(null)}>
+              {t("Cancel")}
+            </Button>
+            <Button variant="destructive" onClick={() => confirming && undo(confirming)}>
+              <Trash2 /> {t("Remove payment")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
   );
 }
 
@@ -817,40 +1353,53 @@ export function InvoicePreviewDialog({
   data,
   onClose,
 }: {
-  data: { inv: Invoice; mode: "invoice" | "receipt" } | null;
+  data: InvoicePreview | null;
   onClose: () => void;
 }) {
-  const { db } = useDB();
+  const t = useT();
+  const { db, can } = useDB();
   const [lang, setLang] = useState<InvoiceLang | null>(null);
+  // The dialog can move between the invoice and a receipt without the parent knowing.
+  const [view, setView] = useState<{ from: InvoicePreview | null; mode: "invoice" | "receipt"; paymentId?: string } | null>(null);
+  const [paying, setPaying] = useState<Invoice | null>(null);
   if (!data) return <Dialog open={false} />;
+  const cur = view && view.from === data ? view : { from: data, mode: data.mode, paymentId: data.paymentId };
   const current = lang ?? db.firm.invoiceLang;
   const inv = db.invoices.find((i) => i.id === data.inv.id) ?? data.inv;
-  const locked = data.mode === "invoice" && awaitingApproval(inv);
+  const payments = paymentsOf(inv);
+  const payment = cur.mode === "receipt" ? (payments.find((p) => p.id === cur.paymentId) ?? payments.at(-1)) : undefined;
+  const mode = cur.mode === "receipt" && payment ? "receipt" : "invoice";
+  const locked = mode === "invoice" && awaitingApproval(inv);
+  const close = () => {
+    setLang(null);
+    setView(null);
+    onClose();
+  };
+  const show = (m: "invoice" | "receipt", paymentId?: string) => setView({ from: data, mode: m, paymentId });
   return (
     <Dialog
       open={!!data}
       onOpenChange={(o) => {
-        if (!o) {
-          setLang(null);
-          onClose();
-        }
+        if (!o) close();
       }}
     >
-      <DialogContent className="sm:max-w-[860px]">
+      <DialogContent className="max-h-[94dvh] overflow-y-auto sm:max-w-[860px]">
         <DialogHeader className="no-print">
           <DialogTitle>
-            {data.mode === "receipt" ? "Receipt" : "Invoice"} preview
+            {mode === "receipt"
+              ? t("Receipt {number}", { number: payment?.receiptNumber ?? "" })
+              : t("Invoice {number}", { number: inv.number })}
           </DialogTitle>
           <DialogDescription>
             {current === db.firm.invoiceLang
-              ? `Printed in ${current === "km" ? "Khmer" : "English"}, as set in Firm settings. You can switch for this copy.`
-              : `Printed in ${current === "km" ? "Khmer" : "English"} for this copy. Firm settings use ${db.firm.invoiceLang === "km" ? "Khmer" : "English"}.`}
+              ? t(current === "km" ? "Printed in Khmer, as set in Firm settings. You can switch for this copy." : "Printed in English, as set in Firm settings. You can switch for this copy.")
+              : t(current === "km" ? "Printed in Khmer for this copy. Firm settings use English." : "Printed in English for this copy. Firm settings use Khmer.")}
           </DialogDescription>
         </DialogHeader>
         <div className="no-print flex flex-wrap items-center gap-2">
           <div
             role="radiogroup"
-            aria-label="Invoice language"
+            aria-label={t("Invoice language")}
             className="inline-flex rounded-lg border bg-muted p-0.5 text-sm"
           >
             {(["km", "en"] as const).map((l) => (
@@ -875,57 +1424,73 @@ export function InvoicePreviewDialog({
               </button>
             ))}
           </div>
-          {current === "en" && data.inv.vat && (
+          {mode === "receipt" && (
+            <Button size="sm" variant="ghost" onClick={() => show("invoice")}>
+              {t("Show invoice {number}", { number: inv.number })}
+            </Button>
+          )}
+          {current === "en" && inv.vat && (
             <p className="text-xs text-warning-foreground">
-              Tax invoices must be in Khmer under GDT rules. Use English for a
-              client copy.
+              {t("Tax invoices must be in Khmer under GDT rules. Use English for a client copy.")}
             </p>
           )}
         </div>
         {locked && <LockedNote inv={inv} />}
+        {mode === "invoice" && (
+          <>
+            <PaymentsList inv={inv} onReceipt={(id) => show("receipt", id)} />
+            {can("billing.send") && canTakePayment(inv) && (
+              <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed px-3 py-2 text-sm">
+                <span className="text-muted-foreground">
+                  {t("{amount} still to pay", { amount: money(balance(inv), inv.currency) })}
+                </span>
+                <Button size="sm" variant="outline" onClick={() => setPaying(inv)}>
+                  <Banknote /> {t("Record payment")}
+                </Button>
+              </div>
+            )}
+          </>
+        )}
         <div className="relative">
-          <InvoiceSheet inv={inv} mode={data.mode} lang={current} />
+          <InvoiceSheet inv={inv} mode={mode} lang={current} paymentId={payment?.id} />
           {locked && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden">
               <span className="-rotate-[28deg] rounded-lg border-4 border-warning/60 px-6 py-2 text-3xl font-bold tracking-widest text-warning/60 uppercase sm:text-5xl">
-                Preview only
+                {t("Preview only")}
               </span>
             </div>
           )}
         </div>
-        <ShareInvoiceBar inv={inv} receipt={data.mode === "receipt"} lang={current} />
+        <ShareInvoiceBar inv={inv} receipt={mode === "receipt"} payment={payment} lang={current} />
         <DialogFooter className="no-print">
           <Badge variant="outline" className="mr-auto hidden sm:inline-flex">
-            Sample only
+            {t("Sample only")}
           </Badge>
           {locked && <ApprovalActions inv={inv} size="default" />}
           <Button
             variant="outline"
             disabled={locked}
-            title={locked ? "Opens once an attorney or partner approves it" : undefined}
+            title={locked ? t("Opens once an attorney or partner approves it") : undefined}
             onClick={() =>
-              toast(
-                "In the real app this downloads a PDF or opens the print dialog.",
-              )
+              toast(t("In the real app this downloads a PDF or opens the print dialog."))
             }
           >
-            <Printer /> Download PDF
+            <Printer /> {t("Download PDF")}
           </Button>
-          <Button
-            onClick={() => {
-              setLang(null);
-              onClose();
-            }}
-          >
-            Done
-          </Button>
+          <Button onClick={close}>{t("Done")}</Button>
         </DialogFooter>
+        <PaymentDialog
+          invoice={paying}
+          onClose={() => setPaying(null)}
+          onPaid={(_, p) => show("receipt", p.id)}
+        />
       </DialogContent>
     </Dialog>
   );
 }
 
 function LockedNote({ inv }: { inv: Invoice }) {
+  const t = useT();
   const who = useApprovers(inv);
   const { staff, me } = useDB();
   const a = inv.approval!;
@@ -938,14 +1503,16 @@ function LockedNote({ inv }: { inv: Invoice }) {
     >
       {a.state === "returned" ? (
         <>
-          <p className="font-medium">Returned for changes by {staff(a.by)?.name ?? "an approver"}</p>
+          <p className="font-medium">{t("Returned for changes by {name}", { name: staff(a.by)?.name ?? t("an approver") })}</p>
           <p className="text-muted-foreground">{a.note}</p>
         </>
       ) : (
         <>
-          <p className="font-medium">Waiting for approval from {who}</p>
+          <p className="font-medium">{t("Waiting for approval from {who}", { who })}</p>
           <p className="text-muted-foreground">
-            Drafted by {a.requestedBy === me.id ? "you" : (staff(a.requestedBy)?.name ?? "a team member")}. It can be previewed, but not downloaded or sent until it is approved.
+            {t("Drafted by {name}. It can be previewed, but not downloaded or sent until it is approved.", {
+              name: a.requestedBy === me.id ? t("you") : (staff(a.requestedBy)?.name ?? t("a team member")),
+            })}
           </p>
         </>
       )}
@@ -958,15 +1525,18 @@ export function InvoiceSheet({
   inv,
   mode,
   lang,
+  paymentId,
 }: {
   inv: Invoice;
   mode: "invoice" | "receipt";
   lang: InvoiceLang;
+  /** For a receipt: which payment. The last one when not given. */
+  paymentId?: string;
 }) {
   const { db, legalCase, contract, client: clientById } = useDB();
   const client = inv.clientId ? clientById(inv.clientId) : undefined;
   const firm = db.firm;
-  const t = invoiceTotals(inv);
+  const totals = invoiceTotals(inv);
   const matter =
     inv.parentType === "case"
       ? legalCase(inv.parentId)
@@ -974,10 +1544,22 @@ export function InvoiceSheet({
   const isReceipt = mode === "receipt";
   const km = lang === "km";
   const L = (kh: string, en: string) => (km ? kh : en);
-  const date = (iso?: string) => (km ? khShortDate(iso) : fmtDate(iso));
+  const date = (iso?: string) => (km ? khShortDate(iso) : fmtDateEn(iso));
   const head = km
     ? "font-moul"
     : "font-serif font-bold uppercase tracking-wide";
+  const rc = isReceipt ? receiptFigures(inv, paymentId) : null;
+  const pay = rc?.payment;
+  const paidSoFar = paidAmount(inv);
+  const parts = scheduleParts(inv);
+  const label = (s: string) => (km ? (SCHEDULE_KH[s] ?? s) : s);
+  const stamp = !rc || rc.balanceAfter === 0 ? L("បានបង់", "PAID") : pay?.deposit ? L("ប្រាក់កក់", "DEPOSIT") : L("បង់មួយផ្នែក", "PART PAID");
+  const line = (a: string, b: string, cls?: string) => (
+    <div className={cn("flex justify-between gap-3", cls)}>
+      <span>{a}</span>
+      <span className="tabular-nums">{b}</span>
+    </div>
+  );
   return (
     <A4Page
       sheetClassName={cn(
@@ -987,7 +1569,7 @@ export function InvoiceSheet({
     >
       {isReceipt && (
         <div className="pointer-events-none absolute top-24 right-6 rotate-12 rounded-md border-4 border-[#1d754c]/70 px-3 py-1 text-xl font-bold text-[#1d754c]/80">
-          {L("បានបង់", "PAID")}
+          {stamp}
         </div>
       )}
       {/* National header, as on Cambodian official and commercial documents */}
@@ -1054,7 +1636,7 @@ export function InvoiceSheet({
           <p>
             <span className="text-neutral-500">{L("លេខ", "No.")}:</span>{" "}
             <span className="font-mono text-sm text-neutral-900">
-              {isReceipt ? inv.receiptNumber : inv.number}
+              {isReceipt ? pay?.receiptNumber : inv.number}
             </span>
           </p>
           {isReceipt ? (
@@ -1063,7 +1645,7 @@ export function InvoiceSheet({
                 <span className="text-neutral-500">
                   {L("កាលបរិច្ឆេទ", "Date")}:
                 </span>{" "}
-                {date(inv.paidAt)}
+                {date(pay?.date)}
               </p>
               <p>
                 <span className="text-neutral-500">
@@ -1076,8 +1658,8 @@ export function InvoiceSheet({
                   {L("បង់តាម", "Paid by")}:
                 </span>{" "}
                 {km
-                  ? (PAY_KH[inv.paymentMethod ?? ""] ?? inv.paymentMethod)
-                  : inv.paymentMethod}
+                  ? (PAY_KH[pay?.method ?? ""] ?? pay?.method)
+                  : pay?.method}
               </p>
             </>
           ) : (
@@ -1139,58 +1721,68 @@ export function InvoiceSheet({
         </table>
       </div>
       <div className="mt-4 ml-auto grid w-full max-w-80 gap-1">
-        <div className="flex justify-between gap-3">
-          <span>
-            {inv.vat
-              ? L("សរុប (មិនរួម អតប)", "Subtotal (excl. VAT)")
-              : L("សរុប", "Subtotal")}
-          </span>
-          <span className="tabular-nums">
-            {money(t.subtotal, inv.currency)}
-          </span>
-        </div>
-        {inv.vat && (
-          <div className="flex justify-between gap-3">
-            <span>{L("អតប ១០%", "VAT 10%")}</span>
-            <span className="tabular-nums">{money(t.vat, inv.currency)}</span>
-          </div>
+        {line(inv.vat ? L("សរុប (មិនរួម អតប)", "Subtotal (excl. VAT)") : L("សរុប", "Subtotal"), money(totals.subtotal, inv.currency))}
+        {inv.vat && line(L("អតប ១០%", "VAT 10%"), money(totals.vat, inv.currency))}
+        {line(
+          isReceipt ? L("សរុបវិក្កយបត្រ", "Invoice total") : L("សរុបរួម", "Total"),
+          money(totals.total, inv.currency),
+          cn("border-t border-neutral-300 pt-1 font-semibold text-neutral-900", !isReceipt && "text-base"),
         )}
-        <div className="flex justify-between gap-3 border-t border-neutral-300 pt-1 text-base font-semibold text-neutral-900">
-          <span>
-            {isReceipt ? L("ប្រាក់បានទទួល", "Received") : L("សរុបរួម", "Total")}
-          </span>
-          <span className="tabular-nums">{money(t.total, inv.currency)}</span>
-        </div>
-        {inv.currency === "USD" && (
+        {inv.currency === "USD" && !isReceipt && (
           <>
-            <div className="flex justify-between gap-3 font-semibold text-neutral-900">
-              <span>{L("សរុបជាប្រាក់រៀល", "Total in riel")}</span>
-              <span className="tabular-nums">
-                {money(Math.round(t.total * firm.khrRate), "KHR")}
-              </span>
-            </div>
-            {inv.vat && (
-              <div className="flex justify-between gap-3 text-xs text-neutral-500">
-                <span>{L("អតប ជាប្រាក់រៀល", "VAT in riel")}</span>
-                <span className="tabular-nums">
-                  {money(Math.round(t.vat * firm.khrRate), "KHR")}
-                </span>
-              </div>
-            )}
+            {line(L("សរុបជាប្រាក់រៀល", "Total in riel"), money(Math.round(totals.total * firm.khrRate), "KHR"), "font-semibold text-neutral-900")}
+            {inv.vat && line(L("អតប ជាប្រាក់រៀល", "VAT in riel"), money(Math.round(totals.vat * firm.khrRate), "KHR"), "text-xs text-neutral-500")}
           </>
         )}
-        <div className="flex justify-between gap-3 text-xs text-neutral-500">
-          <span>{L("អត្រាប្ដូរប្រាក់", "Exchange rate")}</span>
-          <span className="tabular-nums">
-            1 USD = {firm.khrRate.toLocaleString()} ៛
-          </span>
-        </div>
+        {rc && pay && (
+          <>
+            {line(
+              pay.deposit ? L("ប្រាក់កក់បានទទួល", "Deposit received") : L("ប្រាក់បានទទួល", "Received"),
+              money(pay.amount, inv.currency),
+              "mt-1 border-t border-neutral-300 pt-1 text-base font-semibold text-neutral-900",
+            )}
+            {inv.currency === "USD" && line(L("ជាប្រាក់រៀល", "In riel"), money(Math.round(pay.amount * firm.khrRate), "KHR"), "text-xs text-neutral-500")}
+            {line(L("បានបង់សរុបមកដល់ពេលនេះ", "Paid to date"), money(rc.paidToDate, inv.currency))}
+            {line(L("សមតុល្យនៅសល់", "Balance due"), money(rc.balanceAfter, inv.currency), "font-semibold text-neutral-900")}
+          </>
+        )}
+        {!isReceipt && paidSoFar > 0 && (
+          <>
+            {line(L("បានបង់រួច", "Paid so far"), money(paidSoFar, inv.currency), "mt-1 border-t border-neutral-300 pt-1")}
+            {line(L("សមតុល្យត្រូវបង់", "Balance due"), money(balance(inv), inv.currency), "text-base font-semibold text-neutral-900")}
+          </>
+        )}
+        {line(L("អត្រាប្ដូរប្រាក់", "Exchange rate"), `1 USD = ${firm.khrRate.toLocaleString()} ៛`, "text-xs text-neutral-500")}
       </div>
+      {rc && pay?.note && (
+        <p className="mt-3 text-xs text-neutral-600">
+          {L("កំណត់សម្គាល់", "Note")}: {pay.note}
+        </p>
+      )}
+      {!isReceipt && parts.length > 0 && (
+        <div className="mt-5">
+          <p className="mb-1 text-[11px] font-medium text-neutral-600">{L("កាលវិភាគបង់ប្រាក់", "Payment schedule")}</p>
+          <table className="w-full text-xs">
+            <tbody>
+              {parts.map((p, n) => (
+                <tr key={n} className="border-b border-neutral-100">
+                  <td className="py-1.5 pl-1">{label(p.label)}</td>
+                  <td className="py-1.5 text-right tabular-nums">{km ? `${khNum(p.percent)}%` : `${p.percent}%`}</td>
+                  <td className="py-1.5 text-right tabular-nums">{money(p.amount, inv.currency)}</td>
+                  <td className="w-24 py-1.5 pr-1 text-right text-neutral-500">
+                    {p.done ? L("បានបង់", "Paid") : p.covered > 0 ? L("បានបង់មួយផ្នែក", "Partly paid") : ""}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       {!isReceipt && (
         <div className="mt-6 flex flex-row items-center gap-4 rounded-md bg-neutral-50 p-4">
           <div
             className="grid size-20 shrink-0 grid-cols-5 gap-0.5 rounded bg-white p-1.5 ring-1 ring-neutral-200"
-            aria-label="Sample KHQR code"
+            aria-label={L("គំរូ KHQR", "Sample KHQR code")}
           >
             {Array.from({ length: 25 }).map((_, k) => (
               <span
@@ -1275,3 +1867,4 @@ export function InvoiceSheet({
     </A4Page>
   );
 }
+

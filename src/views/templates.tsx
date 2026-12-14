@@ -29,6 +29,8 @@ import {
 } from "@/lib/templates";
 import { DocLangToggle } from "@/components/lang-toggle";
 import type { DocLang } from "@/lib/types";
+import { useLang, useT } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
 
 const GROUPS: {
   scope: LegalTemplate["scope"];
@@ -74,8 +76,10 @@ export function TemplatesView() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [scope, setScope] = useState<"all" | LegalTemplate["scope"]>("all");
   const [q, setQ] = useState("");
+  const t = useT();
+  const { lang } = useLang();
 
-  const open = TEMPLATES.find((t) => t.id === openId);
+  const open = TEMPLATES.find((x) => x.id === openId);
   if (open)
     return (
       <TemplatePreview
@@ -86,19 +90,19 @@ export function TemplatesView() {
     );
 
   const query = q.trim().toLowerCase();
-  const match = (t: LegalTemplate) =>
-    (scope === "all" || t.scope === scope) &&
+  const match = (x: LegalTemplate) =>
+    (scope === "all" || x.scope === scope) &&
     (!query ||
-      [t.name, t.kh, t.description, t.contractType ?? ""].some((s) =>
+      [x.name, x.kh, x.description, t(x.description), x.contractType ?? "", x.contractType ? t(x.contractType) : ""].some((s) =>
         (s ?? "").toLowerCase().includes(query),
       ));
 
   return (
     <div>
       <PageHeader
-        title="Templates"
-        kh="គំរូឯកសារ"
-        description={`${TEMPLATES.length} sample documents you can preview and edit. Open one from a case or contract to fill it in automatically.`}
+        title={t("Templates")}
+        kh={lang === "en" ? "គំរូឯកសារ" : undefined}
+        description={t("{n} sample documents you can preview and edit. Open one from a case or contract to fill it in automatically.", { n: TEMPLATES.length })}
       />
       <div>
         <SampleNotice />
@@ -110,16 +114,16 @@ export function TemplatesView() {
           <Input
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search templates"
+            placeholder={t("Search templates")}
             className="pl-9"
-            aria-label="Search templates"
+            aria-label={t("Search templates")}
           />
         </div>
         <Tabs value={scope} onValueChange={(v) => setScope(v as typeof scope)}>
           <TabsList>
-            <TabsTrigger value="all">All</TabsTrigger>
-            <TabsTrigger value="case">Case documents</TabsTrigger>
-            <TabsTrigger value="contract">Contracts</TabsTrigger>
+            <TabsTrigger value="all">{t("All")}</TabsTrigger>
+            <TabsTrigger value="case">{t("Case documents")}</TabsTrigger>
+            <TabsTrigger value="contract">{t("Contracts")}</TabsTrigger>
           </TabsList>
         </Tabs>
       </div>
@@ -127,34 +131,38 @@ export function TemplatesView() {
       {TEMPLATES.filter(match).length === 0 && (
         <EmptyState
           icon={Search}
-          title="No templates match"
-          description="Try another word, or clear the search."
+          title={t("No templates match")}
+          description={t("Try another word, or clear the search.")}
         />
       )}
 
       <div className="grid gap-8">
         {GROUPS.map((g) => {
           const items = TEMPLATES.filter(
-            (t) => t.scope === g.scope && match(t),
+            (x) => x.scope === g.scope && match(x),
           );
           if (!items.length) return null;
           return (
             <section key={g.scope}>
               <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <h2 className="text-lg font-semibold">{g.title}</h2>
-                <span className="font-khmer text-sm text-muted-foreground">
-                  {g.kh}
-                </span>
-                <span className="text-xs text-muted-foreground">{g.hint}</span>
+                <h2 className="text-lg font-semibold">{t(g.title)}</h2>
+                {lang === "en" && (
+                  <span className="font-khmer text-sm text-muted-foreground">
+                    {g.kh}
+                  </span>
+                )}
+                <span className="text-xs text-muted-foreground">{t(g.hint)}</span>
               </div>
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                {items.map((t) => {
-                  const Icon = t.scope === "case" ? FileText : ScrollText;
+                {items.map((tpl) => {
+                  const Icon = tpl.scope === "case" ? FileText : ScrollText;
+                  const primary = lang === "km" && tpl.kh ? tpl.kh : tpl.name;
+                  const secondary = lang === "km" && tpl.kh ? tpl.name : tpl.kh;
                   return (
-                    <div key={t.id}>
+                    <div key={tpl.id}>
                       <button
                         type="button"
-                        onClick={() => setOpenId(t.id)}
+                        onClick={() => setOpenId(tpl.id)}
                         className="block h-full w-full cursor-pointer text-left"
                       >
                         <div className="border bg-card transition-colors hover:border-foreground/25 h-full rounded-lg">
@@ -162,31 +170,31 @@ export function TemplatesView() {
                             <div className="flex items-start justify-between gap-3">
                               <Icon className="size-5 shrink-0 text-muted-foreground" />
                               <div className="flex flex-wrap justify-end gap-1">
-                                {t.contractType && (
+                                {tpl.contractType && (
                                   <Badge variant="secondary">
-                                    {t.contractType}
+                                    {t(tpl.contractType)}
                                   </Badge>
                                 )}
                               </div>
                             </div>
                             <div>
-                              <h3 className="font-medium">{t.name}</h3>
-                              {t.kh && (
-                                <p className="font-khmer text-sm text-muted-foreground">
-                                  {t.kh}
+                              <h3 className={cn("font-medium", lang === "km" && tpl.kh && "font-khmer")}>{primary}</h3>
+                              {secondary && (
+                                <p className={cn("text-sm text-muted-foreground", !(lang === "km" && tpl.kh) && "font-khmer")}>
+                                  {secondary}
                                 </p>
                               )}
                             </div>
                             <p className="flex-1 text-sm text-muted-foreground">
-                              {t.description}
+                              {t(tpl.description)}
                             </p>
                             <div className="flex items-center justify-between text-xs text-muted-foreground">
                               <span className="flex items-center gap-1">
                                 <Braces className="size-3.5" />{" "}
-                                {placeholders(t.html).length} fill-in fields
+                                {t("{n} fill-in fields", { n: placeholders(tpl.html).length })}
                               </span>
                               <span className="font-medium text-primary">
-                                Open →
+                                {t("Open →")}
                               </span>
                             </div>
                           </div>
@@ -212,6 +220,8 @@ function TemplatePreview({
   onBack: () => void;
 }) {
   const { db, can } = useDB();
+  const t = useT();
+  const { lang: uiLang } = useLang();
   const [lang, setLang] = useState<DocLang>(db.firm.docLang);
   const initial = useMemo(
     () => fillTemplate(templateHtml(template, lang), { firm: db.firm }),
@@ -231,22 +241,24 @@ function TemplatePreview({
           onClick={onBack}
           className="mb-3 inline-flex cursor-pointer items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
         >
-          <ArrowLeft className="size-4" /> All templates
+          <ArrowLeft className="size-4" /> {t("All templates")}
         </button>
         <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-semibold tracking-tight">
-                {template.name}
+              <h1 className={cn("text-2xl font-semibold tracking-tight", uiLang === "km" && template.kh && "font-khmer")}>
+                {uiLang === "km" && template.kh ? template.kh : template.name}
               </h1>
-              <Badge variant="outline">Sample</Badge>
+              <Badge variant="outline">{t("Sample")}</Badge>
               {template.contractType && (
-                <Badge variant="secondary">{template.contractType}</Badge>
+                <Badge variant="secondary">{t(template.contractType)}</Badge>
               )}
             </div>
-            <p className="font-khmer text-muted-foreground">{template.kh}</p>
+            <p className={cn("text-muted-foreground", !(uiLang === "km" && template.kh) && "font-khmer")}>
+              {uiLang === "km" && template.kh ? template.name : template.kh}
+            </p>
             <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-              {template.description}
+              {t(template.description)}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -266,11 +278,11 @@ function TemplatePreview({
             >
               {editing ? (
                 <>
-                  <Eye /> Read mode
+                  <Eye /> {t("Read mode")}
                 </>
               ) : (
                 <>
-                  <Pencil /> Edit mode
+                  <Pencil /> {t("Edit mode")}
                 </>
               )}
             </Button>
@@ -279,29 +291,30 @@ function TemplatePreview({
               onClick={() => {
                 setHtml(initial);
                 setVersion((v) => v + 1);
-                toast("Template reset to the original sample");
+                toast(t("Template reset to the original sample"));
               }}
             >
-              <RotateCcw /> Reset
+              <RotateCcw /> {t("Reset")}
             </Button>
             <Button
               disabled={!can("templates.manage")}
               title={
                 can("templates.manage")
                   ? undefined
-                  : "Only partners and attorneys can save firm templates"
+                  : t("Only partners and attorneys can save firm templates")
               }
               onClick={() =>
                 toast(
-                  "Saving your own firm templates comes with the real app",
+                  t("Saving your own firm templates comes with the real app"),
                   {
-                    description:
+                    description: t(
                       "In this prototype your edits stay on this screen only.",
+                    ),
                   },
                 )
               }
             >
-              <Sparkles /> Save as firm template
+              <Sparkles /> {t("Save as firm template")}
             </Button>
           </div>
         </div>
@@ -321,19 +334,30 @@ function TemplatePreview({
           <aside className="grid content-start gap-4 rounded-lg border bg-card p-4 lg:sticky lg:top-4">
             <div>
               <h2 className="flex items-center gap-2 text-sm font-semibold">
-                <Braces className="size-4" /> Fill-in fields
+                <Braces className="size-4" /> {t("Fill-in fields")}
               </h2>
               <p className="mt-1 text-xs text-muted-foreground">
-                Highlighted <mark className="rounded px-1">[like this]</mark>{" "}
-                fields are filled in automatically when you use this template
-                from a {template.scope === "case" ? "case" : "contract"}. Firm
-                details are already filled from Settings.
+                {(() => {
+                  // The sentence keeps a {sample} slot where the highlighted example goes.
+                  const [before, after = ""] = (
+                    template.scope === "case"
+                      ? t("Highlighted {sample} fields are filled in automatically when you use this template from a case. Firm details are already filled from Settings.")
+                      : t("Highlighted {sample} fields are filled in automatically when you use this template from a contract. Firm details are already filled from Settings.")
+                  ).split("{sample}");
+                  return (
+                    <>
+                      {before}
+                      <mark className="rounded px-1">{t("[like this]")}</mark>
+                      {after}
+                    </>
+                  );
+                })()}
               </p>
             </div>
             {groups.map((g) => (
               <div key={g}>
                 <p className="mb-1 text-xs font-medium">
-                  {PLACEHOLDER_HELP[g] ?? g}
+                  {PLACEHOLDER_HELP[g] ? t(PLACEHOLDER_HELP[g]) : g}
                 </p>
                 <div className="flex flex-wrap gap-1">
                   {keys
@@ -342,13 +366,14 @@ function TemplatePreview({
                       <button
                         key={k}
                         type="button"
-                        title="Copy"
+                        title={t("Copy")}
+                        aria-label={t("Copy {field}", { field: `{{${k}}}` })}
                         onClick={async () => {
                           try {
                             await navigator.clipboard.writeText(`{{${k}}}`);
-                            toast.success(`Copied {{${k}}}`);
+                            toast.success(t("Copied {field}", { field: `{{${k}}}` }));
                           } catch {
-                            toast.error("Copy is blocked in this window");
+                            toast.error(t("Copy is blocked in this window"));
                           }
                         }}
                         className="inline-flex cursor-pointer items-center gap-1 rounded-md border bg-muted/50 px-1.5 py-0.5 font-mono text-[11px] hover:bg-accent"
@@ -361,12 +386,12 @@ function TemplatePreview({
             ))}
             {template.scope === "contract" && (
               <Button variant="outline" asChild>
-                <a href="#contracts">Start a contract with it</a>
+                <a href="#contracts">{t("Start a contract with it")}</a>
               </Button>
             )}
             {template.scope === "case" && (
               <Button variant="outline" asChild>
-                <a href="#cases">Open a case to use it</a>
+                <a href="#cases">{t("Open a case to use it")}</a>
               </Button>
             )}
           </aside>

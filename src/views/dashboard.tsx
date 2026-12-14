@@ -32,15 +32,15 @@ import { PersonAvatar, PriorityDot } from "@/components/common";
 import { EVENT_TONE } from "@/components/matter/event-calendar";
 import { CASE_STATUSES, CASE_TYPES, CONTRACT_STATUSES } from "@/lib/constants";
 import {
+  d as parseDate,
   fmtDate,
   fmtTime,
-  invoiceTotals,
   isOverdue,
   money,
-  relDays,
   todayISO,
-  toUSD,
 } from "@/lib/format";
+import { useLang, useT } from "@/lib/i18n";
+import { balance, balanceUSD, isOpen, paidAmount, receivedInMonth, statusFor, totalUSD } from "@/lib/payments";
 import { useDB } from "@/lib/store";
 import type { Permission } from "@/lib/permissions";
 import { useUI } from "@/lib/ui-state";
@@ -74,12 +74,25 @@ const ACTIVITY_ICON: Record<
   document: FileText,
 };
 
-function greeting() {
+function greeting(t: ReturnType<typeof useT>) {
   const h = new Date().getHours();
-  return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+  return h < 12 ? t("Good morning") : h < 17 ? t("Good afternoon") : t("Good evening");
+}
+
+/** "Today", "In 3 days", "2 days ago", in the interface language. */
+function relDaysT(t: ReturnType<typeof useT>, iso?: string) {
+  const dt = parseDate(iso);
+  if (!dt) return "";
+  const n = differenceInCalendarDays(dt, new Date());
+  if (n === 0) return t("Today");
+  if (n === 1) return t("Tomorrow");
+  if (n === -1) return t("Yesterday");
+  return n > 0 ? t("In {n} days", { n }) : t("{n} days ago", { n: -n });
 }
 
 export function DashboardView() {
+  const t = useT();
+  const { lang } = useLang();
   const { db, me, patch, staff, legalCase, contract, can, canApprove } = useDB();
   const toApprove = db.invoices.filter((i) => i.approval?.state === "pending" && canApprove(i));
   const ui = useUI();
@@ -92,30 +105,18 @@ export function DashboardView() {
   const s = useMemo(() => {
     const openCases = db.cases.filter((c) => c.status !== "Closed");
     const activeContracts = db.contracts.filter((c) => c.status !== "Expired");
-    const openTasks = db.tasks.filter((t) => t.status !== "done");
-    const dueToday = openTasks.filter((t) => t.due === today);
-    const overdueTasks = openTasks.filter((t) => isOverdue(t.due));
-    const unpaid = db.invoices.filter(
-      (i) => i.status === "Sent" || i.status === "Overdue",
-    );
-    const outstanding = unpaid.reduce(
-      (sum, i) => sum + toUSD(invoiceTotals(i).total, i.currency, rate),
-      0,
-    );
-    const overdueInv = db.invoices.filter((i) => i.status === "Overdue");
+    const openTasks = db.tasks.filter((x) => x.status !== "done");
+    const dueToday = openTasks.filter((x) => x.due === today);
+    const overdueTasks = openTasks.filter((x) => isOverdue(x.due));
+    // Issued invoices with money still owed, counting partial payments.
+    const unpaid = db.invoices.filter(isOpen);
+    const outstanding = unpaid.reduce((sum, i) => sum + balanceUSD(i, rate), 0);
+    const overdueInv = unpaid.filter((i) => statusFor(i) === "Overdue");
     const month = today.slice(0, 7);
     const billedMonth = db.invoices
       .filter((i) => i.status !== "Draft" && i.issueDate.startsWith(month))
-      .reduce(
-        (sum, i) => sum + toUSD(invoiceTotals(i).total, i.currency, rate),
-        0,
-      );
-    const paidMonth = db.invoices
-      .filter((i) => i.status === "Paid" && i.paidAt?.startsWith(month))
-      .reduce(
-        (sum, i) => sum + toUSD(invoiceTotals(i).total, i.currency, rate),
-        0,
-      );
+      .reduce((sum, i) => sum + totalUSD(i, rate), 0);
+    const paidMonth = receivedInMonth(db.invoices, month, rate);
     const hearingsWeek = db.events.filter(
       (e) => e.kind === "Hearing" && e.date >= today && e.date <= weekEnd,
     );
@@ -148,6 +149,10 @@ export function DashboardView() {
     };
   }, [db, today, weekEnd, rate]);
 
+  // Documents asked of clients that have not come in yet (checklists on the matters this person can see).
+  const waitingDocs = db.docRequests.filter((r) => r.status === "Requested" && (!r.from || r.from === "Client"));
+  const oldestDoc = [...waitingDocs].sort((a, b) => (a.requestedAt ?? "9999").localeCompare(b.requestedAt ?? "9999"))[0];
+
   const agenda = db.events
     .filter((e) => e.date === today || e.date === tomorrow)
     .sort((a, b) =>
@@ -160,45 +165,45 @@ export function DashboardView() {
     .sort((a, b) => a.date.localeCompare(b.date))
     .slice(0, 5);
   const taskList = s.openTasks
-    .filter((t) => !mine || t.assigneeId === me.id)
-    .filter((t) => t.due && t.due <= weekEnd)
+    .filter((x) => !mine || x.assigneeId === me.id)
+    .filter((x) => x.due && x.due <= weekEnd)
     .sort((a, b) => (a.due ?? "").localeCompare(b.due ?? ""))
     .slice(0, 8);
 
-  const parentOf = (t: { parentType?: string; parentId?: string }) =>
-    t.parentType === "case"
-      ? { to: `case-${t.parentId}`, ref: legalCase(t.parentId)?.ref }
-      : t.parentType === "contract"
-        ? { to: `contract-${t.parentId}`, ref: contract(t.parentId)?.ref }
+  const parentOf = (x: { parentType?: string; parentId?: string }) =>
+    x.parentType === "case"
+      ? { to: `case-${x.parentId}`, ref: legalCase(x.parentId)?.ref }
+      : x.parentType === "contract"
+        ? { to: `contract-${x.parentId}`, ref: contract(x.parentId)?.ref }
         : null;
 
   const kpis = [
     {
-      label: "Open cases",
+      label: t("Open cases"),
       value: s.openCases.length,
-      sub: `${s.hearingsWeek.length} hearing${s.hearingsWeek.length === 1 ? "" : "s"} this week`,
+      sub: s.hearingsWeek.length === 1 ? t("1 hearing this week") : t("{n} hearings this week", { n: s.hearingsWeek.length }),
       to: "cases",
       perm: "matters.view",
     },
     {
-      label: "Active contracts",
+      label: t("Active contracts"),
       value: s.activeContracts.length,
-      sub: `${s.awaitingSig.length} awaiting signature`,
+      sub: t("{n} awaiting signature", { n: s.awaitingSig.length }),
       to: "contracts",
       perm: "matters.view",
     },
     {
-      label: "Tasks due today",
+      label: t("Tasks due today"),
       value: s.dueToday.length,
-      sub: `${s.overdueTasks.length} overdue`,
+      sub: t("{n} overdue", { n: s.overdueTasks.length }),
       to: "dashboard",
       urgent: s.overdueTasks.length > 0,
     },
     {
-      label: "Outstanding (USD)",
+      label: t("Outstanding (USD)"),
       value: Math.round(s.outstanding),
       prefix: "$",
-      sub: `${s.overdueInv.length} invoice${s.overdueInv.length === 1 ? "" : "s"} overdue`,
+      sub: s.overdueInv.length === 1 ? t("1 invoice overdue") : t("{n} invoices overdue", { n: s.overdueInv.length }),
       to: "billing",
       urgent: s.overdueInv.length > 0 && s.overdueTasks.length === 0,
       perm: "billing.view",
@@ -223,26 +228,28 @@ export function DashboardView() {
         <div>
           <p className="text-sm text-muted-foreground">
             {format(new Date(), "EEEE, d MMMM yyyy")} ·{" "}
-            <span className="font-khmer">ថ្ងៃនេះ</span>
+            <span className="font-khmer">{lang === "km" ? "" : "ថ្ងៃនេះ"}</span>
           </p>
           <h1 className="text-2xl font-semibold tracking-tight sm:text-[28px]">
-            {greeting()}, {me.name.split(" ").slice(-1)[0]}
+            {greeting(t)}, {me.name.split(" ").slice(-1)[0]}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {agenda.filter((e) => e.date === today).length} events today,{" "}
-            {s.dueToday.length} tasks due and {s.overdueTasks.length} overdue{" "}
-            {can("matters.all") ? "across the firm" : "on your matters"}.
+            {t(can("matters.all") ? "{events} events today, {due} tasks due and {overdue} overdue across the firm." : "{events} events today, {due} tasks due and {overdue} overdue on your matters.", {
+              events: agenda.filter((e) => e.date === today).length,
+              due: s.dueToday.length,
+              overdue: s.overdueTasks.length,
+            })}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           {can("matters.create") && (
             <Button onClick={() => ui.setNewCase(true)}>
-              <Briefcase /> New case
+              <Briefcase /> {t("New case")}
             </Button>
           )}
           {can("matters.create") && (
             <Button variant="outline" onClick={() => ui.setNewContract(true)}>
-              <FileSignature /> New contract
+              <FileSignature /> {t("New contract")}
             </Button>
           )}
           {can("clients.edit") && (
@@ -250,7 +257,7 @@ export function DashboardView() {
               variant={can("matters.create") ? "outline" : "default"}
               onClick={() => ui.setNewClient(true)}
             >
-              <UserPlus /> New client
+              <UserPlus /> {t("New client")}
             </Button>
           )}
         </div>
@@ -265,13 +272,45 @@ export function DashboardView() {
             <Clock3 className="size-5 shrink-0 text-warning-foreground" />
             <span className="flex-1">
               <span className="font-medium">
-                {toApprove.length} {toApprove.length === 1 ? "invoice is" : "invoices are"} waiting for your approval
+                {toApprove.length === 1
+                  ? t("1 invoice is waiting for your approval")
+                  : t("{n} invoices are waiting for your approval", { n: toApprove.length })}
               </span>
               <span className="block text-muted-foreground">
                 {toApprove.map((i) => i.number).join(", ")}
               </span>
             </span>
             <ChevronRight className="size-4 text-muted-foreground" />
+          </a>
+        </div>
+      )}
+
+      {can("matters.view") && waitingDocs.length > 0 && oldestDoc && (
+        <div>
+          <a
+            href={`#${oldestDoc.parentType}-${oldestDoc.parentId}`}
+            onClick={() =>
+              // Open the matter on its Documents tab, where the checklist is.
+              window.setTimeout(() => window.dispatchEvent(new CustomEvent("sala:tab", { detail: { tab: "documents" } })), 150)
+            }
+            className="flex items-center gap-3 rounded-lg border bg-card p-4 text-sm transition-colors hover:bg-accent/40"
+          >
+            <FileText className="size-5 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 flex-1">
+              <span className="font-medium">
+                {waitingDocs.length === 1
+                  ? t("1 document waiting from clients")
+                  : t("{n} documents waiting from clients", { n: waitingDocs.length })}
+              </span>
+              <span className="block break-words text-muted-foreground">
+                {t("Oldest: {name} for {ref}, first asked {when}", {
+                  name: lang === "km" ? oldestDoc.labelKh || oldestDoc.label : oldestDoc.label,
+                  ref: (oldestDoc.parentType === "case" ? legalCase(oldestDoc.parentId)?.ref : contract(oldestDoc.parentId)?.ref) ?? "",
+                  when: relDaysT(t, oldestDoc.requestedAt).toLowerCase(),
+                })}
+              </span>
+            </span>
+            <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
           </a>
         </div>
       )}
@@ -319,32 +358,30 @@ export function DashboardView() {
         <div>
           <Card className="h-full">
             <CardHeader>
-              <CardTitle>Today and
-                tomorrow
-              </CardTitle>
+              <CardTitle>{t("Today and tomorrow")}</CardTitle>
               <CardDescription>
-                Hearings, meetings, deadlines and reminders
+                {t("Hearings, meetings, deadlines and reminders")}
               </CardDescription>
               <CardAction>
                 <Button variant="ghost" size="sm" asChild>
                   <a href="#calendar">
-                    Calendar <ArrowRight />
+                    {t("Calendar")} <ArrowRight />
                   </a>
                 </Button>
               </CardAction>
             </CardHeader>
             <CardContent className="grid gap-4">
-              {[today, tomorrow].map((d) => {
-                const items = agenda.filter((e) => e.date === d);
+              {[today, tomorrow].map((day) => {
+                const items = agenda.filter((e) => e.date === day);
                 return (
-                  <div key={d}>
+                  <div key={day}>
                     <p className="mb-2 text-xs font-medium text-muted-foreground">
-                      {d === today ? "Today" : "Tomorrow"} ·{" "}
-                      {fmtDate(d, "EEE d MMM")}
+                      {day === today ? t("Today") : t("Tomorrow")} ·{" "}
+                      {fmtDate(day, "EEE d MMM")}
                     </p>
                     {items.length === 0 ? (
                       <p className="text-sm text-muted-foreground">
-                        Nothing scheduled
+                        {t("Nothing scheduled")}
                       </p>
                     ) : (
                       <ul className="grid gap-1">
@@ -358,7 +395,7 @@ export function DashboardView() {
                               >
                                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
                                   <span className="w-16 font-medium text-foreground tabular-nums">
-                                    {e.time ? fmtTime(e.time) : "All day"}
+                                    {e.time ? fmtTime(e.time) : t("All day")}
                                   </span>
                                   <span
                                     className={cn(
@@ -366,7 +403,7 @@ export function DashboardView() {
                                       EVENT_TONE[e.kind],
                                     )}
                                   >
-                                    {e.kind}
+                                    {t(e.kind)}
                                   </span>
                                   {p?.ref && (
                                     <span className="font-mono">{p.ref}</span>
@@ -396,18 +433,18 @@ export function DashboardView() {
         <div>
           <Card className="h-full">
             <CardHeader>
-              <CardTitle>Tasks due this week
-              </CardTitle>
-              <CardDescription>Tick a task to mark it done</CardDescription>
+              <CardTitle>{t("Tasks due this week")}</CardTitle>
+              <CardDescription>{t("Tick a task to mark it done")}</CardDescription>
               <CardAction>
                 <div className="flex rounded-lg bg-muted p-0.5 text-xs">
                   {[
-                    { v: false, l: "All" },
-                    { v: true, l: "Mine" },
+                    { v: false, l: t("All") },
+                    { v: true, l: t("Mine") },
                   ].map((o) => (
                     <button
-                      key={o.l}
+                      key={String(o.v)}
                       type="button"
+                      aria-pressed={mine === o.v}
                       onClick={() => setMine(o.v)}
                       className={cn(
                         "cursor-pointer rounded-md px-2.5 py-1",
@@ -423,27 +460,27 @@ export function DashboardView() {
             <CardContent>
               {taskList.length === 0 ? (
                 <p className="py-8 text-center text-sm text-muted-foreground">
-                  No open tasks due this week.
+                  {t("No open tasks due this week.")}
                 </p>
               ) : (
                 <ul className="divide-y">
-                  {taskList.map((t: Task) => {
-                    const who = staff(t.assigneeId);
-                    const p = parentOf(t);
-                    const late = isOverdue(t.due);
+                  {taskList.map((task: Task) => {
+                    const who = staff(task.assigneeId);
+                    const p = parentOf(task);
+                    const late = isOverdue(task.due);
                     return (
-                      <li key={t.id} className="flex items-center gap-3 py-2.5">
+                      <li key={task.id} className="flex items-center gap-3 py-2.5">
                         <Checkbox
                           checked={false}
                           onCheckedChange={() =>
-                            patch("tasks", t.id, { status: "done" })
+                            patch("tasks", task.id, { status: "done" })
                           }
-                          aria-label={`Mark ${t.title} done`}
+                          aria-label={t("Mark {title} done", { title: task.title })}
                         />
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm">{t.title}</p>
+                          <p className="truncate text-sm">{task.title}</p>
                           <div className="flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
-                            <PriorityDot priority={t.priority} withLabel />
+                            <PriorityDot priority={task.priority} withLabel />
                             <span
                               className={cn(
                                 "inline-flex items-center gap-1",
@@ -451,7 +488,7 @@ export function DashboardView() {
                               )}
                             >
                               {late && <AlertTriangle className="size-3.5" />}
-                              {relDays(t.due)}
+                              {relDaysT(t, task.due)}
                             </span>
                             {p?.ref ? (
                               <a
@@ -461,7 +498,7 @@ export function DashboardView() {
                                 {p.ref}
                               </a>
                             ) : (
-                              <span>Firm</span>
+                              <span>{t("Firm")}</span>
                             )}
                           </div>
                         </div>
@@ -498,14 +535,14 @@ export function DashboardView() {
             <div>
               <Card className="h-full">
                 <CardHeader>
-                  <CardTitle>Cases by stage</CardTitle>
+                  <CardTitle>{t("Cases by stage")}</CardTitle>
                   <CardDescription>
-                    {db.cases.length} cases in total
+                    {t("{n} cases in total", { n: db.cases.length })}
                   </CardDescription>
                   <CardAction>
                     <Button variant="ghost" size="sm" asChild>
                       <a href="#cases">
-                        All <ArrowRight />
+                        {t("All")} <ArrowRight />
                       </a>
                     </Button>
                   </CardAction>
@@ -513,7 +550,8 @@ export function DashboardView() {
                 <CardContent className="grid gap-5">
                   <Bars
                     rows={CASE_STATUSES.map((st) => ({
-                      label: st,
+                      key: st,
+                      label: t(st),
                       n: db.cases.filter((c) => c.status === st).length,
                       tone: STATUS_BAR[st],
                     }))}
@@ -521,24 +559,26 @@ export function DashboardView() {
                   />
                   <div>
                     <p className="mb-2 text-xs font-medium text-muted-foreground">
-                      By type
+                      {t("By type")}
                     </p>
                     <div className="flex flex-wrap gap-1.5">
-                      {CASE_TYPES.map((t) => {
+                      {CASE_TYPES.map((ct) => {
                         const n = db.cases.filter(
-                          (c) => c.type === t.value,
+                          (c) => c.type === ct.value,
                         ).length;
                         if (!n) return null;
                         return (
                           <Badge
-                            key={t.value}
+                            key={ct.value}
                             variant="secondary"
                             className="gap-1.5"
                           >
-                            {t.value}{" "}
-                            <span className="font-khmer text-[10px] text-muted-foreground">
-                              {t.kh}
-                            </span>
+                            {lang === "km" ? ct.kh : ct.value}{" "}
+                            {lang === "en" && (
+                              <span className="font-khmer text-[10px] text-muted-foreground">
+                                {ct.kh}
+                              </span>
+                            )}
                             <span className="tabular-nums">{n}</span>
                           </Badge>
                         );
@@ -554,12 +594,12 @@ export function DashboardView() {
             <div>
               <Card className="h-full">
                 <CardHeader>
-                  <CardTitle>Contracts</CardTitle>
-                  <CardDescription>From draft to signature</CardDescription>
+                  <CardTitle>{t("Contracts")}</CardTitle>
+                  <CardDescription>{t("From draft to signature")}</CardDescription>
                   <CardAction>
                     <Button variant="ghost" size="sm" asChild>
                       <a href="#contracts">
-                        All <ArrowRight />
+                        {t("All")} <ArrowRight />
                       </a>
                     </Button>
                   </CardAction>
@@ -590,7 +630,7 @@ export function DashboardView() {
                             {n}
                           </span>
                           <span className="text-[10px] leading-tight text-muted-foreground">
-                            {st}
+                            {t(st)}
                           </span>
                         </div>
                       );
@@ -598,7 +638,7 @@ export function DashboardView() {
                   </div>
                   <div>
                     <p className="mb-2 text-xs font-medium text-muted-foreground">
-                      Awaiting signature or ending within 60 days
+                      {t("Awaiting signature or ending within 60 days")}
                     </p>
                     <ul className="grid gap-1.5">
                       {[...s.awaitingSig, ...s.expiring]
@@ -615,15 +655,15 @@ export function DashboardView() {
                               </span>
                               <span className="shrink-0 text-xs text-muted-foreground">
                                 {c.status === "Awaiting signature"
-                                  ? "To sign"
-                                  : `Ends ${fmtDate(c.endDate, "d MMM")}`}
+                                  ? t("To sign")
+                                  : t("Ends {date}", { date: fmtDate(c.endDate, "d MMM") })}
                               </span>
                             </a>
                           </li>
                         ))}
                       {s.awaitingSig.length + s.expiring.length === 0 && (
                         <li className="text-sm text-muted-foreground">
-                          Nothing waiting
+                          {t("Nothing waiting")}
                         </li>
                       )}
                     </ul>
@@ -637,14 +677,14 @@ export function DashboardView() {
             <div>
               <Card className="h-full">
                 <CardHeader>
-                  <CardTitle>Billing</CardTitle>
+                  <CardTitle>{t("Billing")}</CardTitle>
                   <CardDescription>
-                    {format(new Date(), "MMMM")}, in USD
+                    {t("{month}, in USD", { month: format(new Date(), "MMMM") })}
                   </CardDescription>
                   <CardAction>
                     <Button variant="ghost" size="sm" asChild>
                       <a href="#billing">
-                        All <ArrowRight />
+                        {t("All")} <ArrowRight />
                       </a>
                     </Button>
                   </CardAction>
@@ -653,7 +693,7 @@ export function DashboardView() {
                   <div className="grid grid-cols-2 gap-3">
                     <div className="rounded-lg bg-muted/60 p-3">
                       <p className="text-xs text-muted-foreground">
-                        Billed this month
+                        {t("Billed this month")}
                       </p>
                       <p className="text-xl font-semibold tabular-nums">
                         ${(Math.round(s.billedMonth)).toLocaleString("en-US")}
@@ -661,7 +701,7 @@ export function DashboardView() {
                     </div>
                     <div className="rounded-lg bg-muted/50 p-3">
                       <p className="text-xs text-muted-foreground">
-                        Paid this month
+                        {t("Paid this month")}
                       </p>
                       <p className="text-xl font-semibold tabular-nums">
                         ${(Math.round(s.paidMonth)).toLocaleString("en-US")}
@@ -670,13 +710,16 @@ export function DashboardView() {
                   </div>
                   <div>
                     <p className="mb-2 text-xs font-medium text-muted-foreground">
-                      Waiting for payment
+                      {t("Waiting for payment")}
                     </p>
                     <ul className="grid gap-1.5">
                       {s.unpaid
                         .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
                         .slice(0, 4)
-                        .map((i) => (
+                        .map((i) => {
+                          const late = statusFor(i) === "Overdue";
+                          const part = paidAmount(i) > 0;
+                          return (
                           <li key={i.id}>
                             <a
                               href={`#${i.parentType}-${i.parentId}`}
@@ -689,26 +732,28 @@ export function DashboardView() {
                                 <span
                                   className={cn(
                                     "text-xs",
-                                    i.status === "Overdue"
+                                    late
                                       ? "font-medium text-destructive"
                                       : "text-muted-foreground",
                                   )}
                                 >
                                   {i.number} ·{" "}
-                                  {i.status === "Overdue"
-                                    ? `was due ${fmtDate(i.dueDate, "d MMM")}`
-                                    : `due ${relDays(i.dueDate).toLowerCase()}`}
+                                  {late
+                                    ? t("was due {date}", { date: fmtDate(i.dueDate, "d MMM") })
+                                    : t("due {when}", { when: relDaysT(t, i.dueDate).toLowerCase() })}
+                                  {part && ` · ${t("partly paid")}`}
                                 </span>
                               </span>
                               <span className="shrink-0 text-sm font-medium tabular-nums">
-                                {money(invoiceTotals(i).total, i.currency)}
+                                {money(balance(i), i.currency)}
                               </span>
                             </a>
                           </li>
-                        ))}
+                          );
+                        })}
                       {s.unpaid.length === 0 && (
                         <li className="text-sm text-muted-foreground">
-                          All invoices paid
+                          {t("All invoices paid")}
                         </li>
                       )}
                     </ul>
@@ -728,14 +773,13 @@ export function DashboardView() {
           <div>
             <Card className="h-full">
               <CardHeader>
-                <CardTitle>Upcoming hearings
-                </CardTitle>
-                <CardDescription>Courts and arbitration bodies</CardDescription>
+                <CardTitle>{t("Upcoming hearings")}</CardTitle>
+                <CardDescription>{t("Courts and arbitration bodies")}</CardDescription>
               </CardHeader>
               <CardContent>
                 {hearings.length === 0 ? (
                   <p className="text-sm text-muted-foreground">
-                    No hearings scheduled.
+                    {t("No hearings scheduled.")}
                   </p>
                 ) : (
                   <ul className="divide-y">
@@ -767,8 +811,8 @@ export function DashboardView() {
                               </p>
                               <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
                                 <Clock className="size-3.5" />
-                                {e.time ? fmtTime(e.time) : "Time to confirm"} ·{" "}
-                                {relDays(e.date)}
+                                {e.time ? fmtTime(e.time) : t("Time to confirm")} ·{" "}
+                                {relDaysT(t, e.date)}
                                 {c && (
                                   <span className="font-mono">{c.ref}</span>
                                 )}
@@ -788,12 +832,12 @@ export function DashboardView() {
         <div>
           <Card className="h-full overflow-hidden">
             <CardHeader>
-              <CardTitle>Recent activity</CardTitle>
-              <CardDescription>What the team did lately</CardDescription>
+              <CardTitle>{t("Recent activity")}</CardTitle>
+              <CardDescription>{t("What the team did lately")}</CardDescription>
               {can("audit.view") && (
                 <CardAction>
                   <Button variant="ghost" size="sm" asChild>
-                    <a href="#audit">Full log</a>
+                    <a href="#audit">{t("Full log")}</a>
                   </Button>
                 </CardAction>
               )}
@@ -816,7 +860,7 @@ export function DashboardView() {
                         </span>
                         <span className="text-xs text-muted-foreground">
                           {who ? `${who.name} · ` : ""}
-                          {relDays(a.at.slice(0, 10))} ·{" "}
+                          {relDaysT(t, a.at.slice(0, 10))} ·{" "}
                           {format(new Date(a.at), "h:mm a")}
                         </span>
                       </span>
@@ -836,14 +880,14 @@ function Bars({
   rows,
   max,
 }: {
-  rows: { label: string; n: number; tone: string }[];
+  rows: { key: string; label: string; n: number; tone: string }[];
   max: number;
 }) {
   return (
     <ul className="grid gap-2">
       {rows.map((r) => (
         <li
-          key={r.label}
+          key={r.key}
           className="grid grid-cols-[120px_1fr_24px] items-center gap-2 text-sm"
         >
           <span className="truncate text-muted-foreground">{r.label}</span>

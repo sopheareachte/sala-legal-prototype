@@ -20,6 +20,9 @@ export const PERMISSIONS = [
   { key: "templates.manage", group: "Templates", label: "Save firm templates" },
   { key: "team.view", group: "Team", label: "See lawyers and staff" },
   { key: "team.manage", group: "Team", label: "Invite people, change access, disable accounts" },
+  { key: "reports.view", group: "Firm", label: "See reports on money owed, revenue and VAT" },
+  { key: "library.view", group: "Firm", label: "Read the law library" },
+  { key: "library.edit", group: "Firm", label: "Add and edit laws and articles in the law library" },
   { key: "settings.manage", group: "Firm", label: "Change firm details, language and security settings" },
   { key: "audit.view", group: "Firm", label: "Read the audit trail and export it" },
 ] as const;
@@ -48,9 +51,12 @@ const MATRIX: Record<AccessLevel, Permission[]> = {
     "calendar.edit",
     "templates.manage",
     "team.view",
+    "reports.view",
+    "library.view",
+    "library.edit",
   ],
-  Assistant: ["matters.view", "matters.create", "matters.edit", "clients.view", "clients.edit", "billing.view", "billing.create", "billing.send", "calendar.edit", "team.view"],
-  Staff: ["clients.view", "clients.edit", "billing.view", "billing.all", "billing.create", "billing.send", "calendar.edit", "team.view"],
+  Assistant: ["matters.view", "matters.create", "matters.edit", "clients.view", "clients.edit", "billing.view", "billing.create", "billing.send", "calendar.edit", "team.view", "library.view"],
+  Staff: ["clients.view", "clients.edit", "billing.view", "billing.all", "billing.create", "billing.send", "calendar.edit", "team.view", "reports.view", "library.view"],
 };
 
 /** Invoices drafted at these levels wait for an attorney or partner before they can be downloaded or sent. */

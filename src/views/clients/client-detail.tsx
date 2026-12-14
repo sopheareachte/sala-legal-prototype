@@ -35,9 +35,12 @@ import {
   InvoiceTable,
   InvoiceEditorDialog,
   PaymentDialog,
+  type InvoicePreview,
 } from "@/components/matter/billing";
 import { DocumentsPanel } from "@/components/matter/documents-panel";
 import { age, fmtDate, money } from "@/lib/format";
+import { useT } from "@/lib/i18n";
+import { statusFor } from "@/lib/payments";
 import { RouteLink } from "@/lib/router";
 import { useDB } from "@/lib/store";
 import { useUI } from "@/lib/ui-state";
@@ -47,15 +50,13 @@ import { ClientDialog } from "./client-dialog";
 import { clientStats } from "./client-stats";
 
 export function ClientDetailView({ id }: { id: string }) {
+  const t = useT();
   const { db, client, patch, can } = useDB();
   const ui = useUI();
   const c = client(id);
   const [editOpen, setEditOpen] = useState(false);
   const [notes, setNotes] = useState(c?.notes ?? "");
-  const [viewing, setViewing] = useState<{
-    inv: Invoice;
-    mode: "invoice" | "receipt";
-  } | null>(null);
+  const [viewing, setViewing] = useState<InvoicePreview | null>(null);
   const [paying, setPaying] = useState<Invoice | null>(null);
   const [editing, setEditing] = useState<Invoice | null>(null);
 
@@ -63,11 +64,11 @@ export function ClientDetailView({ id }: { id: string }) {
     return (
       <EmptyState
         icon={UserX}
-        title="Client not found"
-        description="This client may have been removed."
+        title={t("Client not found")}
+        description={t("This client may have been removed.")}
         action={
           <Button asChild variant="outline">
-            <a href="#clients">Back to clients</a>
+            <a href="#clients">{t("Back to clients")}</a>
           </Button>
         }
       />
@@ -84,7 +85,7 @@ export function ClientDetailView({ id }: { id: string }) {
   const docsCount = db.docs.filter(
     (d) => d.parentType === "client" && d.parentId === c.id,
   ).length;
-  const paid = s.invoices.filter((i) => i.status === "Paid").length;
+  const paid = s.invoices.filter((i) => statusFor(i) === "Paid").length;
   const years = age(c.dob);
 
   return (
@@ -93,7 +94,7 @@ export function ClientDetailView({ id }: { id: string }) {
         to="clients"
         className="mb-4 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
       >
-        <ArrowLeft className="size-4" /> All clients
+        <ArrowLeft className="size-4" /> {t("All clients")}
       </RouteLink>
 
       <div className="mb-6 flex flex-col gap-4 rounded-lg border bg-card p-5 sm:flex-row sm:items-center">
@@ -103,11 +104,11 @@ export function ClientDetailView({ id }: { id: string }) {
             <h1 className="text-2xl font-semibold tracking-tight">{c.name}</h1>
             <Badge variant="secondary">
               {company ? <Building2 /> : null}
-              {c.kind}
+              {t(c.kind)}
             </Badge>
-            {c.tags?.map((t) => (
-              <Badge key={t} variant="outline">
-                {t}
+            {c.tags?.map((tg) => (
+              <Badge key={tg} variant="outline">
+                {tg}
               </Badge>
             ))}
           </div>
@@ -124,24 +125,24 @@ export function ClientDetailView({ id }: { id: string }) {
               </span>
             )}
             <span className="inline-flex items-center gap-1">
-              <Clock className="size-3.5" /> Client since {fmtDate(c.createdAt)}
+              <Clock className="size-3.5" /> {t("Client since {date}", { date: fmtDate(c.createdAt) })}
             </span>
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           {can("clients.edit") && (
             <Button variant="outline" onClick={() => setEditOpen(true)}>
-              <Pencil /> Edit
+              <Pencil /> {t("Edit")}
             </Button>
           )}
           {can("matters.create") && (
             <Button variant="outline" onClick={() => ui.setNewContract(true)}>
-              <FileSignature /> New contract
+              <FileSignature /> {t("New contract")}
             </Button>
           )}
           {can("matters.create") && (
             <Button onClick={() => ui.setNewCase(true)}>
-              <Briefcase /> New case
+              <Briefcase /> {t("New case")}
             </Button>
           )}
         </div>
@@ -151,29 +152,28 @@ export function ClientDetailView({ id }: { id: string }) {
         <div className="grid h-fit gap-4">
           <Card className="gap-4">
             <CardHeader>
-              <CardTitle className="text-base">Identity
-              </CardTitle>
+              <CardTitle className="text-base">{t("Identity")}</CardTitle>
             </CardHeader>
             <CardContent>
               <dl className="grid grid-cols-2 gap-4">
-                <KV label={company ? "Registration" : "ID document"}>
-                  {company ? "Ministry of Commerce" : c.idType}
+                <KV label={company ? t("Registration") : t("ID document")}>
+                  {company ? t("Ministry of Commerce") : t(c.idType)}
                 </KV>
-                <KV label={company ? "Registration no." : "Number"}>
+                <KV label={company ? t("Registration no.") : t("Number")}>
                   <span className="font-mono">{c.idNumber}</span>
                 </KV>
-                <KV label={company ? "Registered on" : "Date of birth"}>
+                <KV label={company ? t("Registered on") : t("Date of birth")}>
                   {fmtDate(c.dob)}
                   {!company && years !== null && (
                     <span className="font-normal text-muted-foreground">
                       {" "}
-                      · {years} yrs
+                      · {t("{n} yrs", { n: years })}
                     </span>
                   )}
                 </KV>
-                {!company && <KV label="Gender">{c.gender}</KV>}
-                <KV label="Nationality">{c.nationality}</KV>
-                <KV label="Address" className="col-span-2">
+                {!company && <KV label={t("Gender")}>{c.gender ? t(c.gender) : ""}</KV>}
+                <KV label={t("Nationality")}>{c.nationality}</KV>
+                <KV label={t("Address")} className="col-span-2">
                   <span className="inline-flex gap-1">
                     <MapPin className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
                     {c.address}
@@ -184,9 +184,9 @@ export function ClientDetailView({ id }: { id: string }) {
           </Card>
           <div className="grid grid-cols-3 gap-3">
             {[
-              { label: "Open cases", v: s.openCases.length },
-              { label: "Contracts", v: s.contracts.length },
-              { label: "Paid invoices", v: paid },
+              { label: t("Open cases"), v: s.openCases.length },
+              { label: t("Contracts"), v: s.contracts.length },
+              { label: t("Paid invoices"), v: paid },
             ].map((x) => (
               <Card key={x.label} className="gap-0 py-3 text-center">
                 <p className="text-xl font-semibold tabular-nums">
@@ -204,15 +204,15 @@ export function ClientDetailView({ id }: { id: string }) {
           >
             <CardContent className="px-5">
               <p className="text-xs text-muted-foreground">
-                Outstanding balance
+                {t("Outstanding balance")}
               </p>
               <p
                 className={cn(
-                  "text-2xl font-semibold",
+                  "text-2xl font-semibold tabular-nums",
                   s.outstanding > 0 ? "text-warning-foreground" : "text-success",
                 )}
               >
-                {s.outstanding > 0 ? money(s.outstanding) : "Nothing owed"}
+                {s.outstanding > 0 ? money(s.outstanding) : t("Nothing owed")}
               </p>
             </CardContent>
           </Card>
@@ -230,27 +230,27 @@ export function ClientDetailView({ id }: { id: string }) {
           <TabsList>
             {can("matters.view") && (
               <TabsTrigger value="cases">
-                <Briefcase /> Cases ({s.cases.length})
+                <Briefcase /> {t("Cases ({n})", { n: s.cases.length })}
               </TabsTrigger>
             )}
             {can("matters.view") && (
               <TabsTrigger value="contracts">
-                <FileSignature /> Contracts ({s.contracts.length})
+                <FileSignature /> {t("Contracts ({n})", { n: s.contracts.length })}
               </TabsTrigger>
             )}
             {can("billing.view") && (
               <TabsTrigger value="billing">
-                <Receipt /> Billing
+                <Receipt /> {t("Billing")}
               </TabsTrigger>
             )}
             <TabsTrigger value="docs">
-              <FileText /> Documents ({docsCount})
+              <FileText /> {t("Documents ({n})", { n: docsCount })}
             </TabsTrigger>
             <TabsTrigger value="notes">
-              <StickyNote /> Notes
+              <StickyNote /> {t("Notes")}
             </TabsTrigger>
             <TabsTrigger value="timeline">
-              <Clock /> Timeline
+              <Clock /> {t("Timeline")}
             </TabsTrigger>
           </TabsList>
 
@@ -259,10 +259,10 @@ export function ClientDetailView({ id }: { id: string }) {
               {s.cases.length === 0 && (
                 <EmptyState
                   icon={Briefcase}
-                  title="No cases yet"
+                  title={t("No cases yet")}
                   action={
                     <Button onClick={() => ui.setNewCase(true)}>
-                      Open a case
+                      {t("Open a case")}
                     </Button>
                   }
                 />
@@ -274,8 +274,8 @@ export function ClientDetailView({ id }: { id: string }) {
                   className="flex flex-col gap-2 rounded-lg border bg-card p-4 transition hover:border-primary/40 hover:bg-accent/50 sm:flex-row sm:items-center"
                 >
                   <div className="min-w-0 flex-1">
-                    <p className="font-mono text-xs text-muted-foreground">
-                      {k.ref} · {k.type} · {k.clientRole}
+                    <p className="text-xs text-muted-foreground">
+                      <span className="font-mono">{k.ref}</span> · {t(k.type)} · {t(k.clientRole)}
                     </p>
                     <p className="truncate font-medium">{k.title}</p>
                     <p className="truncate text-xs text-muted-foreground">
@@ -296,10 +296,10 @@ export function ClientDetailView({ id }: { id: string }) {
               {s.contracts.length === 0 && (
                 <EmptyState
                   icon={FileSignature}
-                  title="No contracts yet"
+                  title={t("No contracts yet")}
                   action={
                     <Button onClick={() => ui.setNewContract(true)}>
-                      Draft a contract
+                      {t("Draft a contract")}
                     </Button>
                   }
                 />
@@ -311,13 +311,13 @@ export function ClientDetailView({ id }: { id: string }) {
                   className="flex flex-col gap-2 rounded-lg border bg-card p-4 transition hover:border-primary/40 hover:bg-accent/50 sm:flex-row sm:items-center"
                 >
                   <div className="min-w-0 flex-1">
-                    <p className="font-mono text-xs text-muted-foreground">
-                      {k.ref} · {k.type}
-                      {k.clientId !== c.id && " · named as a party"}
+                    <p className="text-xs text-muted-foreground">
+                      <span className="font-mono">{k.ref}</span> · {t(k.type)}
+                      {k.clientId !== c.id && <> · {t("named as a party")}</>}
                     </p>
                     <p className="truncate font-medium">{k.title}</p>
                     <p className="truncate text-xs text-muted-foreground">
-                      {k.parties.map((p) => `${p.role}: ${p.name}`).join(" · ")}
+                      {k.parties.map((p) => t("{role}: {name}", { role: t(p.role), name: p.name })).join(" · ")}
                     </p>
                   </div>
                   <div className="flex items-center gap-3">
@@ -338,8 +338,8 @@ export function ClientDetailView({ id }: { id: string }) {
               {s.invoices.length === 0 ? (
                 <EmptyState
                   icon={Receipt}
-                  title="No invoices for this client"
-                  description="Invoices are created from a case or contract."
+                  title={t("No invoices for this client")}
+                  description={t("Invoices are created from a case or contract.")}
                 />
               ) : (
                 <InvoiceTable
@@ -371,16 +371,17 @@ export function ClientDetailView({ id }: { id: string }) {
                   rows={8}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Preferences, how they like to be contacted, family or company background…"
+                  placeholder={t("Preferences, how they like to be contacted, family or company background…")}
+                  aria-label={t("Notes")}
                 />
                 <div className="flex justify-end">
                   <Button
                     onClick={() => {
                       patch("clients", c.id, { notes });
-                      toast.success("Notes saved");
+                      toast.success(t("Notes saved"));
                     }}
                   >
-                    Save notes
+                    {t("Save notes")}
                   </Button>
                 </div>
               </CardContent>
@@ -389,7 +390,7 @@ export function ClientDetailView({ id }: { id: string }) {
 
           <TabsContent value="timeline">
             {timeline.length === 0 ? (
-              <EmptyState icon={Clock} title="No activity yet" />
+              <EmptyState icon={Clock} title={t("No activity yet")} />
             ) : (
               <ol className="relative ml-2 grid gap-4 border-l pl-6">
                 {timeline.map((a) => (
@@ -411,7 +412,7 @@ export function ClientDetailView({ id }: { id: string }) {
                 ))}
                 <li className="relative">
                   <span className="absolute top-1.5 -left-[29px] size-2.5 rounded-full bg-muted-foreground/40 ring-4 ring-background" />
-                  <p className="text-sm">Became a client</p>
+                  <p className="text-sm">{t("Became a client")}</p>
                   <p className="text-xs text-muted-foreground">
                     {fmtDate(c.createdAt)}
                   </p>
@@ -431,7 +432,7 @@ export function ClientDetailView({ id }: { id: string }) {
       <PaymentDialog
         invoice={paying}
         onClose={() => setPaying(null)}
-        onPaid={(inv) => setViewing({ inv, mode: "receipt" })}
+        onPaid={(inv, p) => setViewing({ inv, mode: "receipt", paymentId: p.id })}
       />
       <InvoicePreviewDialog data={viewing} onClose={() => setViewing(null)} />
     </div>

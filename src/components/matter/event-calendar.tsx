@@ -26,7 +26,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { Field } from "@/components/common";
 import { EVENT_KINDS } from "@/lib/constants";
-import { fmtDate, fmtTime, relDays, todayISO, uid } from "@/lib/format";
+import { fmtDate, fmtTime, todayISO, uid } from "@/lib/format";
+import { relLabel } from "@/lib/deadlines";
+import { useT } from "@/lib/i18n";
+import { HearingResultBadge, isPastHearing, OutcomeDialog } from "./hearing-log";
 import { useDB } from "@/lib/store";
 import { RouteLink } from "@/lib/router";
 import type { CalEvent, EventKind } from "@/lib/types";
@@ -53,10 +56,12 @@ export function EventCalendar({
   parentId?: string;
   showTasks?: boolean;
 }) {
+  const t = useT();
   const { db, upsert, remove, log, legalCase, contract, can } = useDB();
   const canEdit = can("calendar.edit");
   const [month, setMonth] = useState(() => startOfMonth(new Date()));
   const [editing, setEditing] = useState<CalEvent | null>(null);
+  const [recording, setRecording] = useState<CalEvent | null>(null);
 
   const events = useMemo(
     () => db.events.filter((e) => !parentId || (e.parentType === parentType && e.parentId === parentId)),
@@ -97,17 +102,17 @@ export function EventCalendar({
         <CardHeader className="flex flex-row items-center justify-between gap-2 px-4">
           <CardTitle className="text-base">{format(month, "MMMM yyyy")}</CardTitle>
           <div className="flex items-center gap-1">
-            <Button variant="outline" size="icon-sm" onClick={() => setMonth((m) => subMonths(m, 1))} aria-label="Previous month">
+            <Button variant="outline" size="icon-sm" onClick={() => setMonth((m) => subMonths(m, 1))} aria-label={t("Previous month")}>
               <ChevronLeft />
             </Button>
             <Button variant="outline" size="sm" onClick={() => setMonth(startOfMonth(new Date()))}>
-              Today
+              {t("Today")}
             </Button>
-            <Button variant="outline" size="icon-sm" onClick={() => setMonth((m) => addMonths(m, 1))} aria-label="Next month">
+            <Button variant="outline" size="icon-sm" onClick={() => setMonth((m) => addMonths(m, 1))} aria-label={t("Next month")}>
               <ChevronRight />
             </Button>
             <Button size="sm" className="ml-2" disabled={!canEdit} onClick={() => setEditing(newEvent())}>
-              <Plus /> Event
+              <Plus /> {t("Event")}
             </Button>
           </div>
         </CardHeader>
@@ -115,7 +120,7 @@ export function EventCalendar({
           <div className="grid grid-cols-7 text-center text-xs text-muted-foreground">
             {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => (
               <div key={d} className="py-2">
-                {d}
+                {t(d)}
               </div>
             ))}
           </div>
@@ -164,12 +169,12 @@ export function EventCalendar({
                       {e.title}
                     </span>
                   ))}
-                  {dayEvents.length > 3 && <span className="hidden text-[11px] text-muted-foreground sm:inline">+{dayEvents.length - 3} more</span>}
+                  {dayEvents.length > 3 && <span className="hidden text-[11px] text-muted-foreground sm:inline">{t("+{n} more", { n: dayEvents.length - 3 })}</span>}
                   {dayTasks.length > 0 && (
                     <span className="mt-auto text-[11px] text-muted-foreground">
                       <span className="inline-flex items-center gap-0.5 sm:hidden">{dayTasks.length}<Check className="size-3" /></span>
                       <span className="hidden sm:inline">
-                        {dayTasks.length} task{dayTasks.length > 1 ? "s" : ""} due
+                        {dayTasks.length > 1 ? t("{n} tasks due", { n: dayTasks.length }) : t("1 task due")}
                       </span>
                     </span>
                   )}
@@ -180,7 +185,7 @@ export function EventCalendar({
           <div className="mt-3 flex flex-wrap gap-2">
             {EVENT_KINDS.map((k) => (
               <span key={k} className={cn("rounded border px-1.5 py-0.5 text-[11px]", EVENT_TONE[k])}>
-                {k}
+                {t(k)}
               </span>
             ))}
           </div>
@@ -189,10 +194,10 @@ export function EventCalendar({
 
       <Card className="gap-3 py-4">
         <CardHeader className="px-4">
-          <CardTitle className="text-base">Coming up</CardTitle>
+          <CardTitle className="text-base">{t("Coming up")}</CardTitle>
         </CardHeader>
         <CardContent className="grid divide-y px-4">
-          {upcoming.length === 0 && <p className="text-sm text-muted-foreground">Nothing scheduled. Click a day to add one.</p>}
+          {upcoming.length === 0 && <p className="text-sm text-muted-foreground">{t("Nothing scheduled. Click a day to add one.")}</p>}
           {upcoming.map((e) => {
             const link = !parentId ? parentLink(e) : null;
             return (
@@ -209,19 +214,19 @@ export function EventCalendar({
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium">{e.title}</p>
                   <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-                    <span className={cn("rounded border px-1 text-[10px]", EVENT_TONE[e.kind])}>{e.kind}</span>
+                    <span className={cn("rounded border px-1 text-[10px]", EVENT_TONE[e.kind])}>{t(e.kind)}</span>
                     {e.time && (
                       <span className="inline-flex items-center gap-1">
                         <Clock className="size-3.5" />
                         {fmtTime(e.time)}
                       </span>
                     )}
-                    <span>{relDays(e.date)}</span>
+                    <span>{relLabel(e.date, t)}</span>
                     {link?.label && <span className="font-mono">{link.label}</span>}
                   </p>
                   {e.remind !== "None" && (
                     <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-muted-foreground">
-                      <Bell className="size-3.5" /> Reminder {e.remind}
+                      <Bell className="size-3.5" /> {t("Reminder {when}", { when: t(e.remind) })}
                     </p>
                   )}
                 </div>
@@ -239,15 +244,20 @@ export function EventCalendar({
         onSave={(e) => {
           upsert("events", e);
           log(`${e.kind} scheduled: ${e.title} on ${fmtDate(e.date)}`, "case", e.parentId ? `${e.parentType}-${e.parentId}` : "calendar");
-          toast.success(e.remind === "None" ? "Event saved" : `Event saved. Reminder set ${e.remind}.`);
+          toast.success(e.remind === "None" ? t("Event saved") : t("Event saved. Reminder set {when}.", { when: t(e.remind) }));
           setEditing(null);
         }}
         onDelete={(id) => {
           remove("events", id);
           setEditing(null);
-          toast("Event deleted");
+          toast(t("Event deleted"));
+        }}
+        onRecordOutcome={(e) => {
+          setEditing(null);
+          setRecording(e);
         }}
       />
+      <OutcomeDialog event={recording} onClose={() => setRecording(null)} />
     </div>
   );
 }
@@ -258,6 +268,7 @@ function EventDialog({
   onClose,
   onSave,
   onDelete,
+  onRecordOutcome,
   parentLink,
 }: {
   event: CalEvent | null;
@@ -265,8 +276,11 @@ function EventDialog({
   onClose: () => void;
   onSave: (e: CalEvent) => void;
   onDelete: (id: string) => void;
+  onRecordOutcome: (e: CalEvent) => void;
   parentLink: { to: string; label?: string } | null;
 }) {
+  const t = useT();
+  const { can } = useDB();
   const [draft, setDraft] = useState<CalEvent | null>(event);
   const [lastId, setLastId] = useState<string | undefined>(event?.id);
   if (event?.id !== lastId) {
@@ -279,13 +293,13 @@ function EventDialog({
     <Dialog open={!!event} onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{isNew ? "New event" : "Edit event"}</DialogTitle>
+          <DialogTitle>{isNew ? t("New event") : t("Edit event")}</DialogTitle>
           <DialogDescription>
-            Hearings, meetings, deadlines and reminders.
+            {t("Hearings, meetings, deadlines and reminders.")}
             {parentLink?.label && (
               <>
                 {" "}
-                Linked to{" "}
+                {t("Linked to")}{" "}
                 <RouteLink to={parentLink.to} className="font-mono text-primary underline-offset-2 hover:underline" onClick={onClose}>
                   {parentLink.label}
                 </RouteLink>
@@ -298,15 +312,15 @@ function EventDialog({
           className="grid gap-4"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!draft.title.trim()) return toast.error("Give the event a title");
+            if (!draft.title.trim()) return toast.error(t("Give the event a title"));
             onSave(draft);
           }}
         >
-          <Field label="Title" htmlFor="ev-title">
-            <Input id="ev-title" autoFocus value={draft.title} onChange={(e) => set("title", e.target.value)} placeholder="e.g. Hearing at Court of Appeal" />
+          <Field label={t("Title")} htmlFor="ev-title">
+            <Input id="ev-title" autoFocus value={draft.title} onChange={(e) => set("title", e.target.value)} placeholder={t("e.g. Hearing at Court of Appeal")} />
           </Field>
           <div className="grid grid-cols-2 gap-4">
-            <Field label="Type">
+            <Field label={t("Type")}>
               <Select value={draft.kind} onValueChange={(v) => set("kind", v as EventKind)}>
                 <SelectTrigger>
                   <SelectValue />
@@ -314,13 +328,13 @@ function EventDialog({
                 <SelectContent>
                   {EVENT_KINDS.map((k) => (
                     <SelectItem key={k} value={k}>
-                      {k}
+                      {t(k)}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </Field>
-            <Field label="Reminder">
+            <Field label={t("Reminder")}>
               <Select value={draft.remind} onValueChange={(v) => set("remind", v as CalEvent["remind"])}>
                 <SelectTrigger>
                   <SelectValue />
@@ -328,46 +342,63 @@ function EventDialog({
                 <SelectContent>
                   {REMINDERS.map((r) => (
                     <SelectItem key={r} value={r}>
-                      {r}
+                      {t(r)}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </Field>
-            <Field label="Date" htmlFor="ev-date">
+            <Field label={t("Date")} htmlFor="ev-date">
               <Input id="ev-date" type="date" value={draft.date} onChange={(e) => set("date", e.target.value)} />
             </Field>
-            <Field label="Time" htmlFor="ev-time">
+            <Field label={t("Time")} htmlFor="ev-time">
               <Input id="ev-time" type="time" value={draft.time ?? ""} onChange={(e) => set("time", e.target.value)} />
             </Field>
           </div>
-          <Field label="Location" htmlFor="ev-loc">
+          <Field label={t("Location")} htmlFor="ev-loc">
             <div className="relative">
               <MapPin className="absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
-              <Input id="ev-loc" className="pl-8" value={draft.location ?? ""} onChange={(e) => set("location", e.target.value)} placeholder="Court room, office, Zoom…" />
+              <Input id="ev-loc" className="pl-8" value={draft.location ?? ""} onChange={(e) => set("location", e.target.value)} placeholder={t("Court room, office, Zoom…")} />
             </div>
           </Field>
-          <Field label="Notes" htmlFor="ev-notes">
+          <Field label={t("Notes")} htmlFor="ev-notes">
             <Textarea id="ev-notes" rows={2} value={draft.notes ?? ""} onChange={(e) => set("notes", e.target.value)} />
           </Field>
+          {!isNew && event && event.kind === "Hearing" && (event.outcome || isPastHearing(event)) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
+              <div className="grid gap-1 text-sm">
+                <span className="font-medium">{t("Outcome")}</span>
+                {event.outcome ? (
+                  <HearingResultBadge outcome={event.outcome} />
+                ) : (
+                  <span className="text-warning-foreground">{t("The outcome has not been recorded.")}</span>
+                )}
+              </div>
+              {can("calendar.edit") && (
+                <Button type="button" size="sm" variant={event.outcome ? "outline" : "default"} onClick={() => onRecordOutcome(event)}>
+                  {event.outcome ? t("Edit outcome") : t("Record outcome")}
+                </Button>
+              )}
+            </div>
+          )}
           {draft.remind !== "None" && (
             <Badge variant="info" className="w-fit">
-              <Bell /> In the real app this sends a reminder {draft.remind} (in-app, email or Telegram)
+              <Bell /> {t("In the real app this sends a reminder {when} (in-app, email or Telegram)", { when: t(draft.remind) })}
             </Badge>
           )}
           <DialogFooter className="sm:justify-between">
             {!isNew ? (
               <Button type="button" variant="ghost" className="text-destructive" onClick={() => onDelete(draft.id)}>
-                <Trash2 /> Delete
+                <Trash2 /> {t("Delete")}
               </Button>
             ) : (
               <span />
             )}
             <div className="flex gap-2">
               <Button type="button" variant="outline" onClick={onClose}>
-                Cancel
+                {t("Cancel")}
               </Button>
-              <Button type="submit">Save event</Button>
+              <Button type="submit">{t("Save event")}</Button>
             </div>
           </DialogFooter>
         </form>

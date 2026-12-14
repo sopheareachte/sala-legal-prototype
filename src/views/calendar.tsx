@@ -8,12 +8,18 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { PageHeader } from "@/components/common";
 import { EVENT_TONE, EventCalendar } from "@/components/matter/event-calendar";
 import { EVENT_KINDS } from "@/lib/constants";
-import { fmtTime, relDays } from "@/lib/format";
+import { fmtTime } from "@/lib/format";
+import { relLabel } from "@/lib/deadlines";
+import { useLang, useT } from "@/lib/i18n";
+import { HearingResultBadge, isPastHearing } from "@/components/matter/hearing-log";
+import { Badge } from "@/components/ui/badge";
 import { useDB } from "@/lib/store";
 import type { EventKind } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export function CalendarView() {
+  const t = useT();
+  const { lang } = useLang();
   const { db, legalCase, contract } = useDB();
   const [kind, setKind] = useState<EventKind | "all">("Hearing");
   const start = format(startOfMonth(new Date()), "yyyy-MM-dd");
@@ -30,27 +36,27 @@ export function CalendarView() {
   return (
     <div>
       <PageHeader
-        title="Calendar"
-        kh="ប្រតិទិន"
-        description="Every hearing, meeting, deadline and signing across the firm. Click any day to add an event with a reminder."
+        title={t("Calendar")}
+        kh={lang === "km" ? undefined : "ប្រតិទិន"}
+        description={t("Every hearing, meeting, deadline and signing across the firm. Click any day to add an event with a reminder.")}
       />
       <EventCalendar showTasks />
 
       <Card className="mt-6">
         <CardHeader>
-          <CardTitle>This month at a glance</CardTitle>
+          <CardTitle>{t("This month at a glance")}</CardTitle>
           <CardDescription>{format(new Date(), "MMMM yyyy")}</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
           <div className="flex flex-wrap gap-1">
             {(["all", ...EVENT_KINDS] as const).map((k) => (
               <Button key={k} size="sm" variant={kind === k ? "secondary" : "ghost"} onClick={() => setKind(k)}>
-                {k === "all" ? "All" : `${k}s`}
+                {k === "all" ? t("All") : t(`${k}s`)}
               </Button>
             ))}
           </div>
           {list.length === 0 ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">Nothing of this kind this month.</p>
+            <p className="py-6 text-center text-sm text-muted-foreground">{t("Nothing of this kind this month.")}</p>
           ) : (
             <ul className="divide-y rounded-lg border">
               {list.map((e) => {
@@ -64,9 +70,9 @@ export function CalendarView() {
                   <li key={e.id} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:gap-4">
                     <div className="flex w-28 shrink-0 items-center gap-2 text-sm">
                       <span className="font-semibold tabular-nums">{format(parseISO(e.date), "EEE d")}</span>
-                      <span className="text-muted-foreground">{e.time ? fmtTime(e.time) : "All day"}</span>
+                      <span className="text-muted-foreground">{e.time ? fmtTime(e.time) : t("All day")}</span>
                     </div>
-                    <span className={cn("w-fit rounded border px-1.5 text-[11px]", EVENT_TONE[e.kind])}>{e.kind}</span>
+                    <span className={cn("w-fit rounded border px-1.5 text-[11px]", EVENT_TONE[e.kind])}>{t(e.kind)}</span>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium">{e.title}</p>
                       <p className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
@@ -76,8 +82,13 @@ export function CalendarView() {
                             {e.location}
                           </span>
                         )}
-                        <span>{relDays(e.date)}</span>
+                        <span>{relLabel(e.date, t)}</span>
                       </p>
+                      {e.kind === "Hearing" && (e.outcome || isPastHearing(e)) && (
+                        <div className="mt-1">
+                          {e.outcome ? <HearingResultBadge outcome={e.outcome} /> : <Badge variant="warning">{t("Outcome not recorded")}</Badge>}
+                        </div>
+                      )}
                     </div>
                     {parent?.m && (
                       <a href={`#${parent.to}`} className="max-w-xs truncate text-sm text-primary hover:underline">

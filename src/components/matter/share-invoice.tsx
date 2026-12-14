@@ -23,16 +23,18 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Field } from "@/components/common";
-import { fmtDate, invoiceTotals, money } from "@/lib/format";
+import { fmtDate, fmtDateEn, money } from "@/lib/format";
+import { useT } from "@/lib/i18n";
+import { invoiceTotal, receiptFigures } from "@/lib/payments";
 import { awaitingApproval, useDB } from "@/lib/store";
-import type { Invoice, InvoiceLang, ShareChannel } from "@/lib/types";
+import type { Invoice, InvoiceLang, Payment, ShareChannel } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Channel = "Telegram" | "Email" | "WhatsApp";
 
 /** Sample link to the client's copy. In the real app this is a private link to the PDF. */
-const sampleLink = (inv: Invoice, receipt: boolean) =>
-  `https://pay.example.com/${receipt ? inv.receiptNumber ?? inv.number : inv.number}`;
+const sampleLink = (inv: Invoice, receipt: boolean, payment?: Payment) =>
+  `https://pay.example.com/${receipt ? (payment?.receiptNumber ?? inv.receiptNumber ?? inv.number) : inv.number}`;
 
 /** 012 345 678 → 85512345678, for WhatsApp links. */
 const intlPhone = (phone?: string) => {
@@ -43,19 +45,24 @@ const intlPhone = (phone?: string) => {
 
 const kmDate = (iso?: string) => (iso ? format(parseISO(iso), "dd/MM/yyyy") : "");
 
-function useMessage(inv: Invoice, receipt: boolean, lang: InvoiceLang) {
+/** The message to the client, in the invoice language (not the interface language). */
+function useMessage(inv: Invoice, receipt: boolean, lang: InvoiceLang, payment?: Payment) {
   const { db, me } = useDB();
-  const total = money(invoiceTotals(inv).total, inv.currency);
+  const total = money(invoiceTotal(inv), inv.currency);
+  const rc = receipt ? receiptFigures(inv, payment?.id) : null;
+  const p = rc?.payment;
+  const amount = p ? money(p.amount, inv.currency) : total;
+  const left = rc && rc.balanceAfter > 0 ? money(rc.balanceAfter, inv.currency) : "";
   const firm = lang === "km" ? db.firm.nameKh || db.firm.name : db.firm.name;
   const sender = lang === "km" ? me.nameKh || me.name : me.name;
   if (lang === "km") {
     return receipt
-      ? `ជម្រាបសួរ ${inv.billTo}\n\nសូមអរគុណចំពោះការទូទាត់។ នេះជាបង្កាន់ដៃលេខ ${inv.receiptNumber} សម្រាប់វិក្កយបត្រលេខ ${inv.number} ចំនួន ${total} ដែលបានទូទាត់នៅថ្ងៃទី ${kmDate(inv.paidAt)}។\n\nដោយក្តីគោរព\n${sender}\n${firm}`
+      ? `ជម្រាបសួរ ${inv.billTo}\n\nសូមអរគុណចំពោះការទូទាត់។ នេះជាបង្កាន់ដៃលេខ ${p?.receiptNumber ?? inv.receiptNumber} សម្រាប់ការទូទាត់ចំនួន ${amount} លើវិក្កយបត្រលេខ ${inv.number} នៅថ្ងៃទី ${kmDate(p?.date ?? inv.paidAt)}។${left ? ` សមតុល្យនៅសល់ ${left}។` : ""}\n\nដោយក្តីគោរព\n${sender}\n${firm}`
       : `ជម្រាបសួរ ${inv.billTo}\n\nសូមពិនិត្យវិក្កយបត្រលេខ ${inv.number} ពី ${firm} ចំនួនទឹកប្រាក់ ${total} ដែលត្រូវទូទាត់ត្រឹមថ្ងៃទី ${kmDate(inv.dueDate)}។ លោកអ្នកអាចទូទាត់តាម ABA Pay, KHQR ឬផ្ទេរតាមធនាគារ។\n\nសូមអរគុណ\n${sender}\n${firm}`;
   }
   return receipt
-    ? `Dear ${inv.billTo},\n\nThank you for your payment. Here is receipt ${inv.receiptNumber} for invoice ${inv.number} (${total}), paid on ${fmtDate(inv.paidAt)}.\n\nKind regards,\n${sender}\n${firm}`
-    : `Dear ${inv.billTo},\n\nPlease find invoice ${inv.number} from ${firm} for ${total}, due on ${fmtDate(inv.dueDate)}. You can pay by ABA Pay, KHQR or bank transfer.\n\nThank you,\n${sender}\n${firm}`;
+    ? `Dear ${inv.billTo},\n\nThank you for your payment. Here is receipt ${p?.receiptNumber ?? inv.receiptNumber} for ${amount} paid on ${fmtDateEn(p?.date ?? inv.paidAt)} toward invoice ${inv.number}.${left ? ` The balance left is ${left}.` : ""}\n\nKind regards,\n${sender}\n${firm}`
+    : `Dear ${inv.billTo},\n\nPlease find invoice ${inv.number} from ${firm} for ${total}, due on ${fmtDateEn(inv.dueDate)}. You can pay by ABA Pay, KHQR or bank transfer.\n\nThank you,\n${sender}\n${firm}`;
 }
 
 function openExternal(url: string) {
@@ -64,13 +71,15 @@ function openExternal(url: string) {
 }
 
 /** The "Send to client" bar that sits under an invoice or receipt preview. */
-export function ShareInvoiceBar({ inv, receipt, lang }: { inv: Invoice; receipt: boolean; lang: InvoiceLang }) {
+export function ShareInvoiceBar({ inv, receipt, lang, payment }: { inv: Invoice; receipt: boolean; lang: InvoiceLang; payment?: Payment }) {
+  const t = useT();
   const { can, shareInvoice, staff } = useDB();
   const [channel, setChannel] = useState<Channel | null>(null);
-  const message = useMessage(inv, receipt, lang);
+  const message = useMessage(inv, receipt, lang, payment);
   if (!can("billing.send")) return null;
   const locked = !receipt && awaitingApproval(inv);
-  const link = sampleLink(inv, receipt);
+  const link = sampleLink(inv, receipt, payment);
+  const receiptNo = payment?.receiptNumber ?? inv.receiptNumber;
   const full = `${message}\n\n${link}`;
   const history = (inv.shares ?? []).filter((s) => !!s.receipt === receipt).slice(-2).reverse();
 
@@ -80,10 +89,10 @@ export function ShareInvoiceBar({ inv, receipt, lang }: { inv: Invoice; receipt:
     } catch {
       /* clipboard can be blocked in previews; the message is still recorded */
     }
-    if (shareInvoice(inv.id, { via: "Copied", receipt })) toast.success("Message copied. Paste it into any app.");
+    if (shareInvoice(inv.id, { via: "Copied", receipt })) toast.success(t("Message copied. Paste it into any app."));
   };
   const systemShare = async () => {
-    const title = receipt ? `Receipt ${inv.receiptNumber}` : `Invoice ${inv.number}`;
+    const title = receipt ? `Receipt ${receiptNo}` : `Invoice ${inv.number}`;
     if (typeof navigator.share === "function") {
       try {
         await navigator.share({ title, text: message, url: link });
@@ -101,7 +110,7 @@ export function ShareInvoiceBar({ inv, receipt, lang }: { inv: Invoice; receipt:
       <div className="flex flex-wrap items-center gap-2">
         <p className="mr-auto flex items-center gap-1.5 text-sm font-medium">
           <Share2 className="size-4 text-muted-foreground" />
-          Send {receipt ? "receipt" : "invoice"} to {inv.billTo}
+          {receipt ? t("Send receipt to {name}", { name: inv.billTo }) : t("Send invoice to {name}", { name: inv.billTo })}
         </p>
         <div className="flex w-full flex-wrap gap-2 sm:w-auto">
           <Button
@@ -113,24 +122,24 @@ export function ShareInvoiceBar({ inv, receipt, lang }: { inv: Invoice; receipt:
             <Send /> Telegram
           </Button>
           <Button size="sm" variant="outline" disabled={locked} className="flex-1 sm:flex-none" onClick={() => setChannel("Email")}>
-            <Mail /> Email
+            <Mail /> {t("Email")}
           </Button>
           <Button size="sm" variant="outline" disabled={locked} className="flex-1 sm:flex-none" onClick={() => setChannel("WhatsApp")}>
             <MessageCircle /> WhatsApp
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button size="sm" variant="outline" disabled={locked} aria-label="More ways to share">
+              <Button size="sm" variant="outline" disabled={locked} aria-label={t("More ways to share")}>
                 <MoreHorizontal />
-                <span className="sm:hidden">More</span>
+                <span className="sm:hidden">{t("More")}</span>
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem onSelect={() => void copy()}>
-                <Copy /> Copy message and link
+                <Copy /> {t("Copy message and link")}
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => void systemShare()}>
-                <Share2 /> Share with another app (Line, Messenger…)
+                <Share2 /> {t("Share with another app (Line, Messenger…)")}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -138,20 +147,27 @@ export function ShareInvoiceBar({ inv, receipt, lang }: { inv: Invoice; receipt:
       </div>
       {locked ? (
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Lock className="size-3.5" /> Sharing opens once an attorney or partner approves this invoice.
+          <Lock className="size-3.5" /> {t("Sharing opens once an attorney or partner approves this invoice.")}
         </p>
       ) : history.length > 0 ? (
         <p className="text-xs text-muted-foreground">
           {history
-            .map((h) => `${h.via === "Copied" ? "Copied" : h.via === "Other" ? "Shared" : `Sent by ${h.via}`} ${fmtDate(h.at.slice(0, 10))} by ${staff(h.by)?.name ?? "a team member"}`)
+            .map((h) =>
+              t(h.via === "Copied" ? "Copied {date} by {name}" : h.via === "Other" ? "Shared {date} by {name}" : "Sent by {channel} {date} by {name}", {
+                channel: h.via,
+                date: fmtDate(h.at.slice(0, 10)),
+                name: staff(h.by)?.name ?? t("a team member"),
+              }),
+            )
             .join(" · ")}
         </p>
       ) : (
-        <p className="text-xs text-muted-foreground">Not sent yet. Telegram opens with the message ready; pick the client&apos;s chat and press send.</p>
+        <p className="text-xs text-muted-foreground">{t("Not sent yet. Telegram opens with the message ready; pick the client's chat and press send.")}</p>
       )}
       <ShareDialog
         inv={inv}
         receipt={receipt}
+        receiptNo={receiptNo}
         channel={channel}
         message={message}
         link={link}
@@ -164,6 +180,7 @@ export function ShareInvoiceBar({ inv, receipt, lang }: { inv: Invoice; receipt:
 function ShareDialog({
   inv,
   receipt,
+  receiptNo,
   channel,
   message,
   link,
@@ -171,16 +188,18 @@ function ShareDialog({
 }: {
   inv: Invoice;
   receipt: boolean;
+  receiptNo?: string;
   channel: Channel | null;
   message: string;
   link: string;
   onClose: () => void;
 }) {
+  const t = useT();
   const { client, shareInvoice } = useDB();
   const c = client(inv.clientId);
   const defaultTo = channel === "Email" ? c?.email ?? "" : c?.phone ?? "";
   // Keyed state: reset when the channel or invoice changes.
-  const key = `${channel}-${inv.id}-${receipt}`;
+  const key = `${channel}-${inv.id}-${receipt}-${receiptNo}`;
   const [state, setState] = useState({ key, to: defaultTo, text: message, markSent: true });
   const s = state.key === key ? state : { key, to: defaultTo, text: message, markSent: true };
   const set = (patch: Partial<typeof s>) => setState({ ...s, ...patch });
@@ -189,11 +208,11 @@ function ShareDialog({
   const send = () => {
     if (!channel) return;
     if (channel === "Email" && !/^\S+@\S+\.\S+$/.test(s.to.trim())) {
-      toast.error("Enter the client's email address");
+      toast.error(t("Enter the client's email address"));
       return;
     }
     const body = `${s.text}\n\n${link}`;
-    const subject = receipt ? `Receipt ${inv.receiptNumber}` : `Invoice ${inv.number}`;
+    const subject = receipt ? `Receipt ${receiptNo}` : `Invoice ${inv.number}`;
     const url =
       channel === "Telegram"
         ? `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(s.text)}`
@@ -203,9 +222,12 @@ function ShareDialog({
     const opened = openExternal(url);
     const via: ShareChannel = channel;
     if (shareInvoice(inv.id, { via, to: s.to.trim() || inv.billTo, receipt, markSent: canMark && s.markSent })) {
-      toast.success(
-        `${opened ? `Opened ${channel === "Email" ? "your email app" : channel}` : `Ready in ${channel}`}${canMark && s.markSent ? `. ${inv.number} is now marked as sent.` : "."}`
-      );
+      const where = opened
+        ? channel === "Email"
+          ? t("Opened your email app.")
+          : t("Opened {channel}.", { channel })
+        : t("Ready in {channel}.", { channel });
+      toast.success(canMark && s.markSent ? `${where} ${t("{number} is now marked as sent.", { number: inv.number })}` : where);
       onClose();
     }
   };
@@ -215,22 +237,22 @@ function ShareDialog({
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            Send {receipt ? inv.receiptNumber : inv.number} by {channel}
+            {t("Send {number} by {channel}", { number: (receipt ? receiptNo : inv.number) ?? "", channel: channel ?? "" })}
           </DialogTitle>
           <DialogDescription>
             {channel === "Telegram"
-              ? "Telegram opens with this message. Pick the client's chat and press send."
+              ? t("Telegram opens with this message. Pick the client's chat and press send.")
               : channel === "WhatsApp"
-                ? "WhatsApp opens a chat with this number and the message ready."
-                : "Your email app opens with the message ready."}{" "}
-            In the real app the PDF goes with it.
+                ? t("WhatsApp opens a chat with this number and the message ready.")
+                : t("Your email app opens with the message ready.")}{" "}
+            {t("In the real app the PDF goes with it.")}
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">
           <Field
-            label={channel === "Email" ? "Client's email" : channel === "Telegram" ? "Client's phone or Telegram username" : "Client's phone"}
+            label={channel === "Email" ? t("Client's email") : channel === "Telegram" ? t("Client's phone or Telegram username") : t("Client's phone")}
             htmlFor="share-to"
-            hint={channel === "Telegram" ? "Kept on the invoice so you know where it went." : undefined}
+            hint={channel === "Telegram" ? t("Kept on the invoice so you know where it went.") : undefined}
           >
             <Input
               id="share-to"
@@ -241,7 +263,7 @@ function ShareDialog({
               placeholder={channel === "Email" ? "name@example.com" : "012 345 678"}
             />
           </Field>
-          <Field label="Message" htmlFor="share-text">
+          <Field label={t("Message")} htmlFor="share-text">
             <Textarea
               id="share-text"
               rows={7}
@@ -251,27 +273,28 @@ function ShareDialog({
             />
           </Field>
           <p className="truncate rounded-md bg-muted px-2.5 py-1.5 font-mono text-xs text-muted-foreground" title={link}>
-            {link} <span className="font-sans">(sample link to the PDF)</span>
+            {link} <span className="font-sans">{t("(sample link to the PDF)")}</span>
           </p>
           {canMark && (
             <label className="flex items-center justify-between gap-3 text-sm">
               <span>
-                Mark {inv.number} as sent
-                <span className="block text-xs text-muted-foreground">Moves it from Draft to Sent so you can track payment.</span>
+                {t("Mark {number} as sent", { number: inv.number })}
+                <span className="block text-xs text-muted-foreground">{t("Moves it from Draft to Sent so you can track payment.")}</span>
               </span>
-              <Switch checked={s.markSent} onCheckedChange={(v) => set({ markSent: v })} />
+              <Switch checked={s.markSent} onCheckedChange={(v) => set({ markSent: v })} aria-label={t("Mark {number} as sent", { number: inv.number })} />
             </label>
           )}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button
             onClick={send}
             className={channel === "Telegram" ? "bg-[#229ED9] text-white hover:bg-[#1c8cc2]" : undefined}
           >
-            {channel === "Telegram" ? <Send /> : channel === "Email" ? <Mail /> : <MessageCircle />} Open {channel === "Email" ? "email" : channel}
+            {channel === "Telegram" ? <Send /> : channel === "Email" ? <Mail /> : <MessageCircle />}{" "}
+            {channel === "Email" ? t("Open email") : t("Open {channel}", { channel: channel ?? "" })}
           </Button>
         </DialogFooter>
       </DialogContent>

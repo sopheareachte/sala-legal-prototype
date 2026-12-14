@@ -49,6 +49,19 @@ To start over with fresh sample data, open Firm settings and press
 - **Billing:** all invoices and receipts, payment recording, printable invoice
   with VAT 10% and KHR conversion.
 - **Calendar** for the whole firm, and a **Templates** library.
+- **Consultations (intake)** with a conflict-of-interest check before a matter opens.
+- **Time and expenses** per matter, turned into invoice lines at the firm's hourly rate.
+- **Hearing log** with outcomes, and appeal deadlines counted from the judgment date
+  (sample day counts; weekends skipped, public holidays not counted).
+- **Contract versions** with a side-by-side comparison.
+- **Telegram reminders** (simulated) for hearings, deadlines and unpaid invoices.
+- **Reports:** billing, collections, hours and matters by lawyer.
+- **Law library:** searchable in Khmer and English, with a panel beside the contract
+  and legal document editors that inserts citations and links articles to a matter.
+  The seeded laws are sample summaries, not official text; check the Royal Gazette.
+- **Client document checklist:** the papers each matter needs, ticked off as they
+  arrive, and a list in Khmer and English to send the client by Telegram or email.
+- **Khmer interface:** every screen can switch between English and Khmer.
 
 ## Design choices
 

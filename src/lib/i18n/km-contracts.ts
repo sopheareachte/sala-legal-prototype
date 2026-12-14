@@ -1,0 +1,92 @@
+// Khmer interface text for the contracts and clients screens, keyed by the exact English text passed to t().
+// Covers the contract list, contract detail (tabs, parties, status), the party editor and the client list and page.
+// Contract types, statuses and most party roles are already in km-intake.ts; only what is missing is added here.
+export const KM_CONTRACTS: Record<string, string> = {
+  /* ---------- contract list ---------- */
+  "{n} contracts": "កិច្ចសន្យា {n}",
+  "{n} ending within 60 days": "{n} នឹងផុតកំណត់ក្នុងរយៈពេល 60 ថ្ងៃ",
+  "Search by title, reference or party name": "ស្វែងរកតាមចំណងជើង លេខយោង ឬឈ្មោះភាគី",
+  "Search contracts": "ស្វែងរកកិច្ចសន្យា",
+  "Table view": "បង្ហាញជាតារាង",
+  "Card view": "បង្ហាញជាកាត",
+  "No contracts match": "គ្មានកិច្ចសន្យាត្រូវនឹងតម្រងទេ",
+  "Try another filter, or start a new lease, sale, gift or loan contract.":
+    "សាកល្បងតម្រងផ្សេង ឬចាប់ផ្ដើមកិច្ចសន្យាជួល លក់ អំណោយ ឬកម្ចីថ្មី។",
+  "Ends today": "ផុតកំណត់ថ្ងៃនេះ",
+  "Ends in {n} days": "ផុតកំណត់ក្នុង {n} ថ្ងៃទៀត",
+  "No value": "គ្មានតម្លៃ",
+
+  /* ---------- parties ---------- */
+  "Party A": "ភាគី ក",
+  "Party B": "ភាគី ខ",
+  "Role in contract": "តួនាទីក្នុងកិច្ចសន្យា",
+  "Copy from client": "ចម្លងពីអតិថិជន",
+  "Pick an existing client": "ជ្រើសរើសអតិថិជនដែលមានស្រាប់",
+  "Remove party": "ដកភាគីចេញ",
+  "Full name or company name": "ឈ្មោះពេញ ឬឈ្មោះក្រុមហ៊ុន",
+  "Add party": "បន្ថែមភាគី",
+  "Edit {role}": "កែប្រែព័ត៌មាន {role}",
+  "Name, phone, address, date of birth and Khmer national ID or passport.":
+    "ឈ្មោះ ទូរស័ព្ទ អាសយដ្ឋាន ថ្ងៃខែឆ្នាំកំណើត និងអត្តសញ្ញាណប័ណ្ណសញ្ជាតិខ្មែរ ឬលិខិតឆ្លងដែន។",
+  "Save party": "រក្សាទុកភាគី",
+  "Party updated": "បានកែប្រែព័ត៌មានភាគី",
+  "Party added": "បានបន្ថែមភាគី",
+  "Use Refill from parties on the Contract tab to update the text.":
+    "ប្រើ «បំពេញឡើងវិញពីភាគី» នៅផ្ទាំងកិច្ចសន្យា ដើម្បីធ្វើបច្ចុប្បន្នភាពអត្ថបទ។",
+  "A contract needs at least two parties": "កិច្ចសន្យាត្រូវមានភាគីយ៉ាងហោចណាស់ពីរ",
+  "{name} removed": "បានដក {name} ចេញ",
+  "Remove {name}": "ដក {name} ចេញ",
+  "Everyone named in the contract, with their identity documents.":
+    "អ្នកទាំងអស់ដែលមានឈ្មោះក្នុងកិច្ចសន្យា ព្រមទាំងឯកសារអត្តសញ្ញាណរបស់ពួកគេ។",
+  "age {n}": "អាយុ {n} ឆ្នាំ",
+  "{role}: {name}": "{role}៖ {name}",
+
+  /* ---------- contract detail ---------- */
+  "Contract not found": "រកមិនឃើញកិច្ចសន្យា",
+  "It may have been deleted, or the link is wrong.": "កិច្ចសន្យានេះប្រហែលជាត្រូវបានលុប ឬតំណភ្ជាប់មិនត្រឹមត្រូវ។",
+  "Back to contracts": "ត្រឡប់ទៅកិច្ចសន្យា",
+  "{ref} is signed": "{ref} បានចុះហត្ថលេខារួចហើយ",
+  "Upload the signed copy on the Documents tab.": "សូមផ្ទុកច្បាប់ដែលបានចុះហត្ថលេខាឡើងនៅផ្ទាំងឯកសារ។",
+  "Status changed to {status}": "បានប្ដូរស្ថានភាពទៅ «{status}»",
+  "{type} contract": "កិច្ចសន្យា{type}",
+  "/ month": "/ ខែ",
+  "Client: {name}": "អតិថិជន៖ {name}",
+  "Contract status": "ស្ថានភាពកិច្ចសន្យា",
+  Overview: "ទិដ្ឋភាពទូទៅ",
+  Versions: "កំណែ",
+  "To-do": "ការងារត្រូវធ្វើ",
+  Board: "ក្ដារការងារ",
+  "What this contract covers": "ខ្លឹមសារនៃកិច្ចសន្យា",
+  Created: "ថ្ងៃបង្កើត",
+  "Start or signing": "ថ្ងៃចាប់ផ្ដើម ឬថ្ងៃចុះហត្ថលេខា",
+  End: "ថ្ងៃបញ្ចប់",
+  "No end date": "គ្មានថ្ងៃបញ្ចប់",
+  Progress: "វឌ្ឍនភាព",
+  "Tasks done": "ការងារបានបញ្ចប់",
+  Add: "បន្ថែម",
+  "No signing or reminders scheduled.": "មិនទាន់កំណត់ការចុះហត្ថលេខា ឬការរំលឹកទេ។",
+  "Recent documents": "ឯកសារថ្មីៗ",
+  "No documents uploaded.": "មិនទាន់មានឯកសារផ្ទុកឡើងទេ។",
+  "1 invoice · {paid} paid": "វិក្កយបត្រ 1 · បានបង់រួច {paid}",
+  "{n} invoices · {paid} paid": "វិក្កយបត្រ {n} · បានបង់រួច {paid}",
+
+  /* ---------- client list ---------- */
+  Individuals: "បុគ្គល",
+  Companies: "ក្រុមហ៊ុន",
+  "New this month": "ថ្មីក្នុងខែនេះ",
+  "With open matters": "មានរឿងកំពុងដំណើរការ",
+  "Everyone the firm works for, with their cases, contracts and what they owe.":
+    "អតិថិជនទាំងអស់របស់ការិយាល័យ ព្រមទាំងសំណុំរឿង កិច្ចសន្យា និងប្រាក់ដែលនៅជំពាក់។",
+  "Search name, Khmer name, phone or ID number": "ស្វែងរកឈ្មោះ ឈ្មោះខ្មែរ ទូរស័ព្ទ ឬលេខអត្តសញ្ញាណ",
+  "All types": "គ្រប់ប្រភេទ",
+  Tag: "ស្លាក",
+  "All tags": "គ្រប់ស្លាក",
+  "Any case status": "គ្រប់ស្ថានភាពសំណុំរឿង",
+  "Has an open case": "មានសំណុំរឿងកំពុងដំណើរការ",
+  "No open case": "គ្មានសំណុំរឿងកំពុងដំណើរការ",
+  "No clients match": "គ្មានអតិថិជនត្រូវនឹងការស្វែងរកទេ",
+  "Try another search or clear the filters.": "សាកល្បងស្វែងរកផ្សេង ឬជម្រះតម្រង។",
+  ID: "ID",
+  "Last activity": "សកម្មភាពចុងក្រោយ",
+  Owed: "ជំពាក់",
+};

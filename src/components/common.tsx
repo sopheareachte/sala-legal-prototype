@@ -11,6 +11,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/utils";
 import { initials } from "@/lib/format";
 import { useDB } from "@/lib/store";
+import { useLang, useT } from "@/lib/i18n";
 import type { CaseStatus, ContractStatus, InvoiceStatus, Priority, Staff } from "@/lib/types";
 
 export function PageHeader({
@@ -26,12 +27,16 @@ export function PageHeader({
   actions?: React.ReactNode;
   children?: React.ReactNode;
 }) {
+  const t = useT();
+  const { lang } = useLang();
+  // In Khmer, the Khmer title is the heading and the subtitle is not repeated.
+  const heading = lang === "km" ? (kh ?? (typeof title === "string" ? t(title) : title)) : title;
   return (
     <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
       <div className="min-w-0">
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-[28px]">{title}</h1>
-        {kh && <p className="font-khmer text-sm text-muted-foreground">{kh}</p>}
-        {description && <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{description}</p>}
+        <h1 className={cn("text-2xl font-semibold tracking-tight sm:text-[28px]", lang === "km" && "leading-snug")}>{heading}</h1>
+        {kh && lang !== "km" && <p className="font-khmer text-sm text-muted-foreground">{kh}</p>}
+        {description && <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{typeof description === "string" ? t(description) : description}</p>}
         {children}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -52,19 +57,21 @@ export function Field({
   className?: string;
   htmlFor?: string;
 }) {
+  const t = useT();
   return (
     <div className={cn("grid gap-1.5", className)}>
       <Label htmlFor={htmlFor} className="text-[13px]">
-        {label}
+        {typeof label === "string" ? t(label) : label}
       </Label>
       {children}
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+      {hint && <p className="text-xs text-muted-foreground">{typeof hint === "string" ? t(hint) : hint}</p>}
     </div>
   );
 }
 
 export function Optional() {
-  return <span className="font-normal text-muted-foreground">(optional)</span>;
+  const t = useT();
+  return <span className="font-normal text-muted-foreground">{t("(optional)")}</span>;
 }
 
 const CASE_STATUS_VARIANT: Record<CaseStatus, React.ComponentProps<typeof Badge>["variant"]> = {
@@ -75,7 +82,8 @@ const CASE_STATUS_VARIANT: Record<CaseStatus, React.ComponentProps<typeof Badge>
   Closed: "success",
 };
 export function CaseStatusBadge({ status }: { status: CaseStatus }) {
-  return <Badge variant={CASE_STATUS_VARIANT[status]}>{status}</Badge>;
+  const t = useT();
+  return <Badge variant={CASE_STATUS_VARIANT[status]}>{t(status)}</Badge>;
 }
 
 const CONTRACT_STATUS_VARIANT: Record<ContractStatus, React.ComponentProps<typeof Badge>["variant"]> = {
@@ -86,17 +94,20 @@ const CONTRACT_STATUS_VARIANT: Record<ContractStatus, React.ComponentProps<typeo
   Expired: "outline",
 };
 export function ContractStatusBadge({ status }: { status: ContractStatus }) {
-  return <Badge variant={CONTRACT_STATUS_VARIANT[status]}>{status}</Badge>;
+  const t = useT();
+  return <Badge variant={CONTRACT_STATUS_VARIANT[status]}>{t(status)}</Badge>;
 }
 
 const INVOICE_VARIANT: Record<InvoiceStatus, React.ComponentProps<typeof Badge>["variant"]> = {
   Draft: "secondary",
   Sent: "info",
+  "Partly paid": "warning",
   Paid: "success",
   Overdue: "destructive",
 };
 export function InvoiceStatusBadge({ status }: { status: InvoiceStatus }) {
-  return <Badge variant={INVOICE_VARIANT[status]}>{status}</Badge>;
+  const t = useT();
+  return <Badge variant={INVOICE_VARIANT[status]}>{t(status)}</Badge>;
 }
 
 const PRIORITY_DOT: Record<Priority, string> = {
@@ -106,10 +117,11 @@ const PRIORITY_DOT: Record<Priority, string> = {
   Urgent: "bg-destructive",
 };
 export function PriorityDot({ priority, withLabel }: { priority: Priority; withLabel?: boolean }) {
+  const t = useT();
   return (
-    <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+    <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground" title={withLabel ? undefined : t("{priority} priority", { priority: t(priority) })}>
       <span className={cn("size-2 rounded-full", PRIORITY_DOT[priority])} />
-      {withLabel && priority}
+      {withLabel && t(priority)}
     </span>
   );
 }
@@ -134,6 +146,7 @@ export function PersonAvatar({
 
 export function StaffStack({ ids, max = 3, size = "size-7" }: { ids: string[]; max?: number; size?: string }) {
   const { staff } = useDB();
+  const t = useT();
   const people = ids.map((id) => staff(id)).filter(Boolean) as Staff[];
   return (
     <div className="flex -space-x-2">
@@ -145,7 +158,7 @@ export function StaffStack({ ids, max = 3, size = "size-7" }: { ids: string[]; m
             </span>
           </TooltipTrigger>
           <TooltipContent>
-            {p.name} · {p.role}
+            {p.name} · {t(p.role)}
           </TooltipContent>
         </Tooltip>
       ))}
@@ -171,6 +184,7 @@ export function StaffPicker({
   placeholder?: string;
 }) {
   const { db } = useDB();
+  const t = useT();
   const list = db.staff.filter((s) => s.status !== "Inactive" && (!lawyersOnly || s.barNo || s.role === "Trainee lawyer"));
   const toggle = (id: string) => onChange(value.includes(id) ? value.filter((v) => v !== id) : [...value, id]);
   const selected = db.staff.filter((s) => value.includes(s.id));
@@ -179,7 +193,7 @@ export function StaffPicker({
       <PopoverTrigger asChild>
         <Button variant="outline" className="h-auto min-h-9 w-full justify-between py-1.5 font-normal">
           {selected.length === 0 ? (
-            <span className="text-muted-foreground">{placeholder}</span>
+            <span className="text-muted-foreground">{t(placeholder)}</span>
           ) : (
             <span className="flex flex-wrap gap-1">
               {selected.map((s) => (
@@ -208,9 +222,9 @@ export function StaffPicker({
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{s.name}</span>
                   <span className="block truncate text-xs text-muted-foreground">
-                    {s.role}
+                    {t(s.role)}
                     {s.barNo ? ` · ${s.barNo}` : ""}
-                    {s.status === "On leave" ? " · On leave" : ""}
+                    {s.status === "On leave" ? ` · ${t("On leave")}` : ""}
                   </span>
                 </span>
                 <Check className={cn("size-4", on ? "opacity-100" : "opacity-0")} />
@@ -259,11 +273,13 @@ export function PhotoUpload({
   label?: string;
 }) {
   const ref = useRef<HTMLInputElement>(null);
+  const t = useT();
   return (
     <div className="flex items-center gap-4">
       <button
         type="button"
         onClick={() => ref.current?.click()}
+        aria-label={t(label)}
         className={cn(
           "group relative flex size-20 shrink-0 cursor-pointer items-center justify-center overflow-hidden border-2 border-dashed border-input bg-muted/50 text-muted-foreground transition hover:border-primary hover:text-primary",
           shape === "circle" ? "rounded-full" : "rounded-lg"
@@ -271,7 +287,7 @@ export function PhotoUpload({
       >
         {value ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={value} alt={name || "Uploaded image"} className="size-full object-cover" />
+          <img src={value} alt={name || t("Uploaded image")} className="size-full object-cover" />
         ) : shape === "circle" ? (
           <Camera className="size-6" />
         ) : (
@@ -281,15 +297,15 @@ export function PhotoUpload({
       <div className="grid gap-1">
         <div className="flex gap-2">
           <Button type="button" size="sm" variant="outline" onClick={() => ref.current?.click()}>
-            {label}
+            {t(label)}
           </Button>
           {value && (
             <Button type="button" size="sm" variant="ghost" onClick={() => onChange(undefined)}>
-              <X /> Remove
+              <X /> {t("Remove")}
             </Button>
           )}
         </div>
-        <p className="text-xs text-muted-foreground">PNG or JPG. Resized in your browser.</p>
+        <p className="text-xs text-muted-foreground">{t("PNG or JPG. Resized in your browser.")}</p>
       </div>
       <input
         ref={ref}
@@ -319,28 +335,31 @@ export function EmptyState({
   action?: React.ReactNode;
   className?: string;
 }) {
+  const t = useT();
   return (
     <div className={cn("flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed px-6 py-10 text-center", className)}>
       <Icon className="size-5 shrink-0 text-muted-foreground" />
-      <p className="font-medium">{title}</p>
-      {description && <p className="max-w-sm text-sm text-muted-foreground">{description}</p>}
+      <p className="font-medium">{t(title)}</p>
+      {description && <p className="max-w-sm text-sm text-muted-foreground">{t(description)}</p>}
       {action && <div className="mt-2">{action}</div>}
     </div>
   );
 }
 
 export function SampleNotice({ className }: { className?: string }) {
+  const t = useT();
   return (
     <p className={cn("rounded-md bg-warning/15 px-3 py-2 text-xs text-warning-foreground", className)}>
-      Sample template for the prototype only. Placeholder text, not legal advice; have a Cambodian lawyer write the real version.
+      {t("Sample template for the prototype only. Placeholder text, not legal advice; have a Cambodian lawyer write the real version.")}
     </p>
   );
 }
 
 export function KV({ label, children, className }: { label: string; children: React.ReactNode; className?: string }) {
+  const t = useT();
   return (
     <div className={cn("grid gap-0.5", className)}>
-      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dt className="text-xs text-muted-foreground">{t(label)}</dt>
       <dd className="text-sm font-medium break-words">{children || "—"}</dd>
     </div>
   );
