@@ -5,9 +5,22 @@ import { FileUp, X } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Field, Optional } from "@/components/common";
 import { fileSize, todayISO, uid } from "@/lib/format";
@@ -48,13 +61,28 @@ export function ClientDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-2xl">
-        {open && <ClientForm key={client?.id ?? "new"} client={client} onDone={() => onOpenChange(false)} onSaved={onSaved} />}
+        {open && (
+          <ClientForm
+            key={client?.id ?? "new"}
+            client={client}
+            onDone={() => onOpenChange(false)}
+            onSaved={onSaved}
+          />
+        )}
       </DialogContent>
     </Dialog>
   );
 }
 
-function ClientForm({ client, onDone, onSaved }: { client?: Client; onDone: () => void; onSaved?: (c: Client) => void }) {
+function ClientForm({
+  client,
+  onDone,
+  onSaved,
+}: {
+  client?: Client;
+  onDone: () => void;
+  onSaved?: (c: Client) => void;
+}) {
   const { upsert, log, me } = useDB();
   const isNew = !client;
   const [c, setC] = useState<Client>(() => client ?? emptyClient());
@@ -62,10 +90,14 @@ function ClientForm({ client, onDone, onSaved }: { client?: Client; onDone: () =
   const [files, setFiles] = useState<File[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
   const company = c.kind === "Company";
-  const set = <K extends keyof Client>(k: K, v: Client[K]) => setC((s) => ({ ...s, [k]: v }));
+  const set = <K extends keyof Client>(k: K, v: Client[K]) =>
+    setC((s) => ({ ...s, [k]: v }));
 
   const save = () => {
-    if (!c.name.trim()) return toast.error(company ? "Enter the company name" : "Enter the client's name");
+    if (!c.name.trim())
+      return toast.error(
+        company ? "Enter the company name" : "Enter the client's name",
+      );
     const saved: Client = {
       ...c,
       name: c.name.trim(),
@@ -90,7 +122,11 @@ function ClientForm({ client, onDone, onSaved }: { client?: Client; onDone: () =
       };
       upsert("docs", doc);
     });
-    log(isNew ? `New client ${saved.name} added` : `Client ${saved.name} updated`, "client", `client-${saved.id}`);
+    log(
+      isNew ? `New client ${saved.name} added` : `Client ${saved.name} updated`,
+      "client",
+      `client-${saved.id}`,
+    );
     toast.success(isNew ? `${saved.name} added to clients` : "Client saved");
     onDone();
     onSaved?.(saved);
@@ -100,8 +136,13 @@ function ClientForm({ client, onDone, onSaved }: { client?: Client; onDone: () =
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{isNew ? "New client" : `Edit ${client.name}`}</DialogTitle>
-        <DialogDescription>Identity details as on the Khmer national ID card, passport or company registration.</DialogDescription>
+        <DialogTitle>
+          {isNew ? "New client" : `Edit ${client.name}`}
+        </DialogTitle>
+        <DialogDescription>
+          Identity details as on the Khmer national ID card, passport or company
+          registration.
+        </DialogDescription>
       </DialogHeader>
       <form
         className="grid gap-5"
@@ -118,7 +159,7 @@ function ClientForm({ client, onDone, onSaved }: { client?: Client; onDone: () =
               onClick={() => set("kind", k)}
               className={cn(
                 "cursor-pointer rounded-md py-1.5 text-sm font-medium text-muted-foreground transition",
-                c.kind === k && "bg-background text-foreground shadow-sm"
+                c.kind === k && "bg-background text-foreground shadow-sm",
               )}
             >
               {k === "Individual" ? "Individual" : "Company"}
@@ -127,42 +168,102 @@ function ClientForm({ client, onDone, onSaved }: { client?: Client; onDone: () =
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label={company ? "Company name" : "Full name"} htmlFor="cl-name">
-            <Input id="cl-name" autoFocus value={c.name} onChange={(e) => set("name", e.target.value)} placeholder={company ? "e.g. Angkor Rice Export Co., Ltd." : "e.g. Sok Dara"} />
+          <Field
+            label={company ? "Company name" : "Full name"}
+            htmlFor="cl-name"
+          >
+            <Input
+              id="cl-name"
+              autoFocus
+              value={c.name}
+              onChange={(e) => set("name", e.target.value)}
+              placeholder={
+                company ? "e.g. Angkor Rice Export Co., Ltd." : "e.g. Sok Dara"
+              }
+            />
           </Field>
-          <Field label={<>Name in Khmer <Optional /></>} htmlFor="cl-kh">
-            <Input id="cl-kh" className="font-khmer" value={c.nameKh ?? ""} onChange={(e) => set("nameKh", e.target.value)} placeholder="សុខ ដារ៉ា" />
+          <Field
+            label={
+              <>
+                Name in Khmer <Optional />
+              </>
+            }
+            htmlFor="cl-kh"
+          >
+            <Input
+              id="cl-kh"
+              className="font-khmer"
+              value={c.nameKh ?? ""}
+              onChange={(e) => set("nameKh", e.target.value)}
+              placeholder="សុខ ដារ៉ា"
+            />
           </Field>
           {!company && (
             <Field label="ID document">
-              <Select value={c.idType} onValueChange={(v) => set("idType", v as IdType)}>
+              <Select
+                value={c.idType}
+                onValueChange={(v) => set("idType", v as IdType)}
+              >
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="National ID">Khmer national ID card</SelectItem>
+                  <SelectItem value="National ID">
+                    Khmer national ID card
+                  </SelectItem>
                   <SelectItem value="Passport">Passport</SelectItem>
                 </SelectContent>
               </Select>
             </Field>
           )}
           <Field
-            label={company ? "Registration no. (MOC)" : c.idType === "Passport" ? "Passport number" : "National ID number"}
+            label={
+              company
+                ? "Registration no. (MOC)"
+                : c.idType === "Passport"
+                  ? "Passport number"
+                  : "National ID number"
+            }
             htmlFor="cl-id"
           >
             <Input
               id="cl-id"
               value={c.idNumber}
               onChange={(e) => set("idNumber", e.target.value)}
-              placeholder={company ? "e.g. 00012345" : c.idType === "Passport" ? "e.g. N01234567" : "9 digits, e.g. 010245781"}
+              placeholder={
+                company
+                  ? "e.g. 00012345"
+                  : c.idType === "Passport"
+                    ? "e.g. N01234567"
+                    : "9 digits, e.g. 010245781"
+              }
             />
           </Field>
-          <Field label={company ? "Registration date" : "Date of birth"} htmlFor="cl-dob">
-            <Input id="cl-dob" type="date" value={c.dob} onChange={(e) => set("dob", e.target.value)} />
+          <Field
+            label={company ? "Registration date" : "Date of birth"}
+            htmlFor="cl-dob"
+          >
+            <Input
+              id="cl-dob"
+              type="date"
+              value={c.dob}
+              onChange={(e) => set("dob", e.target.value)}
+            />
           </Field>
           {!company && (
-            <Field label={<>Gender <Optional /></>}>
-              <Select value={c.gender || "none"} onValueChange={(v) => set("gender", v === "none" ? "" : (v as Client["gender"]))}>
+            <Field
+              label={
+                <>
+                  Gender <Optional />
+                </>
+              }
+            >
+              <Select
+                value={c.gender || "none"}
+                onValueChange={(v) =>
+                  set("gender", v === "none" ? "" : (v as Client["gender"]))
+                }
+              >
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
@@ -175,18 +276,57 @@ function ClientForm({ client, onDone, onSaved }: { client?: Client; onDone: () =
             </Field>
           )}
           <Field label="Phone number" htmlFor="cl-phone">
-            <Input id="cl-phone" type="tel" value={c.phone} onChange={(e) => set("phone", e.target.value)} placeholder="012 345 678" />
+            <Input
+              id="cl-phone"
+              type="tel"
+              value={c.phone}
+              onChange={(e) => set("phone", e.target.value)}
+              placeholder="012 345 678"
+            />
           </Field>
-          <Field label={<>Email <Optional /></>} htmlFor="cl-email">
-            <Input id="cl-email" type="email" value={c.email ?? ""} onChange={(e) => set("email", e.target.value)} />
+          <Field
+            label={
+              <>
+                Email <Optional />
+              </>
+            }
+            htmlFor="cl-email"
+          >
+            <Input
+              id="cl-email"
+              type="email"
+              value={c.email ?? ""}
+              onChange={(e) => set("email", e.target.value)}
+            />
           </Field>
           <Field label="Nationality" htmlFor="cl-nat">
-            <Input id="cl-nat" value={c.nationality ?? ""} onChange={(e) => set("nationality", e.target.value)} />
+            <Input
+              id="cl-nat"
+              value={c.nationality ?? ""}
+              onChange={(e) => set("nationality", e.target.value)}
+            />
           </Field>
-          <Field label={<>Tags <Optional /></>} htmlFor="cl-tags" hint="Comma separated, e.g. Retainer, Expat">
-            <Input id="cl-tags" value={tags} onChange={(e) => setTags(e.target.value)} />
+          <Field
+            label={
+              <>
+                Tags <Optional />
+              </>
+            }
+            htmlFor="cl-tags"
+            hint="Comma separated, e.g. Retainer, Expat"
+          >
+            <Input
+              id="cl-tags"
+              value={tags}
+              onChange={(e) => setTags(e.target.value)}
+            />
           </Field>
-          <Field label="Address" htmlFor="cl-addr" className="sm:col-span-2" hint="House no., street, Sangkat/Commune, Khan/District, Province">
+          <Field
+            label="Address"
+            htmlFor="cl-addr"
+            className="sm:col-span-2"
+            hint="House no., street, Sangkat/Commune, Khan/District, Province"
+          >
             <Textarea
               id="cl-addr"
               rows={2}
@@ -201,10 +341,22 @@ function ClientForm({ client, onDone, onSaved }: { client?: Client; onDone: () =
           <div className="grid gap-2 rounded-lg border border-dashed p-3">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <p className="text-sm font-medium">Documents <span className="font-normal text-muted-foreground">(optional)</span></p>
-                <p className="text-xs text-muted-foreground">ID card or passport copy, company certificate</p>
+                <p className="text-sm font-medium">
+                  Documents{" "}
+                  <span className="font-normal text-muted-foreground">
+                    (optional)
+                  </span>
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  ID card or passport copy, company certificate
+                </p>
               </div>
-              <Button type="button" size="sm" variant="outline" onClick={() => fileRef.current?.click()}>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => fileRef.current?.click()}
+              >
                 <FileUp /> Add files
               </Button>
             </div>
@@ -213,7 +365,12 @@ function ClientForm({ client, onDone, onSaved }: { client?: Client; onDone: () =
                 {files.map((f, i) => (
                   <Badge key={i} variant="secondary" className="gap-1">
                     {f.name} · {fileSize(f.size)}
-                    <button type="button" className="cursor-pointer" onClick={() => setFiles(files.filter((_, j) => j !== i))} aria-label="Remove file">
+                    <button
+                      type="button"
+                      className="cursor-pointer"
+                      onClick={() => setFiles(files.filter((_, j) => j !== i))}
+                      aria-label="Remove file"
+                    >
                       <X />
                     </button>
                   </Badge>

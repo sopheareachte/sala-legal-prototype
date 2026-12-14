@@ -1,5 +1,6 @@
 import { addDays, format, subDays } from "date-fns";
-import type { DB } from "./types";
+import type { AuditEntry, DB, Staff } from "./types";
+import { accessForRole } from "./permissions";
 
 // Sample data only. Names, IDs, phone numbers and addresses are made up.
 // Dates are relative to "today" so the dashboard always looks alive.
@@ -10,7 +11,7 @@ const at = (n: number, hh = 9, mm = 0) => {
   return dt.toISOString();
 };
 
-export const DB_VERSION = 3;
+export const DB_VERSION = 6;
 
 export function buildSeed(): DB {
   return {
@@ -23,9 +24,12 @@ export function buildSeed(): DB {
       phone: "023 218 456",
       vatTin: "K009-901234567",
       khrRate: 4100,
-      setupDone: false,
+      setupDone: true,
+      invoiceLang: "km",
+      docLang: "km-en",
+      security: { require2fa: false, sessionHours: 12 },
     },
-    staff: [
+    staff: withAccess([
       { id: "s1", name: "Sok Dara", nameKh: "សុខ ដារ៉ា", role: "Managing partner", staffId: "MLG-001", barNo: "BAKC-0732", phone: "012 345 678", email: "dara.sok@mekonglaw.com.kh", status: "Active", joinedAt: "2012-03-01", languages: ["Khmer", "English", "French"] },
       { id: "s2", name: "Chan Sophea", nameKh: "ចាន់ សុភា", role: "Partner", staffId: "MLG-002", barNo: "BAKC-1145", phone: "017 222 901", email: "sophea.chan@mekonglaw.com.kh", status: "Active", joinedAt: "2014-08-15", languages: ["Khmer", "English"] },
       { id: "s3", name: "Keo Ratanak", nameKh: "កែវ រតនៈ", role: "Senior lawyer", staffId: "MLG-005", barNo: "BAKC-1890", phone: "096 410 2233", email: "ratanak.keo@mekonglaw.com.kh", status: "Active", joinedAt: "2017-01-09", languages: ["Khmer", "English", "Chinese"] },
@@ -35,7 +39,8 @@ export function buildSeed(): DB {
       { id: "s7", name: "Pich Sovann", nameKh: "ពេជ្រ សុវណ្ណ", role: "Paralegal", staffId: "MLG-016", phone: "069 214 877", email: "sovann.pich@mekonglaw.com.kh", status: "Active", joinedAt: "2023-04-10", languages: ["Khmer"] },
       { id: "s8", name: "Nhem Sokha", nameKh: "ញឹម សុខា", role: "Accountant", staffId: "MLG-018", phone: "092 556 310", email: "accounts@mekonglaw.com.kh", status: "Active", joinedAt: "2019-09-01", languages: ["Khmer", "English"] },
       { id: "s9", name: "Ouk Chanthy", nameKh: "អ៊ុក ចន្ធី", role: "Office admin", staffId: "MLG-020", phone: "070 331 908", email: "admin@mekonglaw.com.kh", status: "Active", joinedAt: "2022-01-17", languages: ["Khmer", "English"] },
-    ],
+      { id: "s10", name: "Tan Malis", nameKh: "តាន់ ម៉ាលីស", role: "Legal assistant", staffId: "MLG-022", phone: "081 402 336", email: "malis.tan@mekonglaw.com.kh", status: "Active", joinedAt: day(-2), languages: ["Khmer", "English"] },
+    ]),
     clients: [
       { id: "cl1", kind: "Individual", name: "Seng Pisey", nameKh: "សេង ពិសី", gender: "Female", idType: "National ID", idNumber: "010245781", dob: "1988-04-12", address: "No. 12B, Street 155, Sangkat Toul Tum Poung II, Khan Chamkar Mon, Phnom Penh", phone: "012 889 341", email: "pisey.seng@gmail.com", nationality: "Cambodian", createdAt: day(-210), tags: ["Repeat client"] },
       { id: "cl2", kind: "Company", name: "Angkor Rice Export Co., Ltd.", idType: "National ID", idNumber: "00012345 (MOC reg.)", dob: "2011-07-01", address: "Phum Prek Leap, Sangkat Prek Leap, Khan Chroy Changvar, Phnom Penh", phone: "023 990 120", email: "legal@angkorrice.com.kh", nationality: "Cambodian", createdAt: day(-400), tags: ["Corporate", "Retainer"] },
@@ -51,7 +56,7 @@ export function buildSeed(): DB {
     cases: [
       { id: "c1", ref: "CV-2026-014", title: "Seng Pisey v. Golden Phoenix Construction", type: "Civil", status: "Hearing scheduled", priority: "High", court: "Phnom Penh Capital Court of First Instance", courtCaseNo: "PPC 1832/2026", judge: "H.E. Judge Ros Piseth", clientId: "cl1", clientRole: "Plaintiff", opposingParty: "Golden Phoenix Construction Co., Ltd.", opposingCounsel: "Bun & Partners", lawyerIds: ["s2", "s4"], summary: "Claim for breach of a house construction contract. The contractor stopped work at 60% completion after receiving 85% of the price, and the house has cracks in the foundation. The client seeks return of USD 38,000 and damages for delay.", claimValue: 52000, claimCurrency: "USD", openedAt: day(-120) },
       { id: "c2", ref: "CM-2026-006", title: "Angkor Rice Export: unpaid shipment claim", type: "Commercial", status: "Active", priority: "Medium", court: "National Commercial Arbitration Centre (NCAC)", courtCaseNo: "NCAC/ARB/26/011", clientId: "cl2", clientRole: "Applicant", opposingParty: "Delta Grain Trading Pte. Ltd. (Singapore)", lawyerIds: ["s1", "s3"], summary: "Arbitration over 1,200 tonnes of jasmine rice shipped in March and not paid. The buyer says the rice was below grade. The sales contract has an NCAC arbitration clause.", claimValue: 684000, claimCurrency: "USD", openedAt: day(-75) },
-      { id: "c3", ref: "CR-2026-021", title: "Defence of Tep Vannak (breach of trust)", type: "Criminal", status: "Active", priority: "Urgent", court: "Siem Reap Provincial Court of First Instance", courtCaseNo: "SRC-CR 410/2026", judge: "Investigating judge Mao Sokunthea", clientId: "cl3", clientRole: "Accused", opposingParty: "Prosecutor; complainant Angkor Gate Hotel", lawyerIds: ["s3", "s6"], summary: "Client is charged with breach of trust over hotel cash deposits. Client says the shortfall comes from a booking system error. Collecting system logs and witness statements before the investigating judge's next questioning.", openedAt: day(-41) },
+      { id: "c3", ref: "CR-2026-021", title: "Defence of Tep Vannak (breach of trust)", type: "Criminal", status: "Active", priority: "Urgent", court: "Siem Reap Provincial Court of First Instance", courtCaseNo: "SRC-CR 410/2026", judge: "Investigating judge Mao Sokunthea", clientId: "cl3", clientRole: "Accused", opposingParty: "Prosecutor; complainant Angkor Gate Hotel", lawyerIds: ["s3", "s6", "s7"], summary: "Client is charged with breach of trust over hotel cash deposits. Client says the shortfall comes from a booking system error. Collecting system logs and witness statements before the investigating judge's next questioning.", openedAt: day(-41) },
       { id: "c4", ref: "LB-2026-009", title: "Mekong Logistics: dismissal dispute (12 drivers)", type: "Labor", status: "Active", priority: "Medium", court: "Arbitration Council (labor disputes)", courtCaseNo: "AC 245/26", clientId: "cl6", clientRole: "Respondent", opposingParty: "Drivers' union representatives", lawyerIds: ["s2", "s5"], summary: "Collective dispute after 12 drivers on fixed-duration contracts were not renewed. The union claims the contracts had turned into undetermined-duration contracts. Reviewing contract history and severance.", openedAt: day(-28) },
       { id: "c5", ref: "FM-2026-004", title: "Ly Kimheng: divorce and child custody", type: "Family", status: "Intake", priority: "Medium", court: "Phnom Penh Capital Court of First Instance", clientId: "cl5", clientRole: "Plaintiff", opposingParty: "Spouse", lawyerIds: ["s4"], summary: "Client seeks divorce by mutual consent if possible, joint custody of one child (age 5), and division of a condo in Sen Sok. First meeting held; collecting marriage certificate and title documents.", openedAt: day(-9) },
       { id: "c6", ref: "LP-2026-012", title: "Hun Rithy: boundary dispute over Kandal rice land", type: "Land & property", status: "Active", priority: "High", court: "Cadastral Commission (land disputes)", clientId: "cl9", clientRole: "Applicant", opposingParty: "Neighbouring landholder (Mr. Prak Sambath)", lawyerIds: ["s1", "s7"], summary: "Neighbour has moved the boundary markers about 4 metres onto the client's titled land. Requesting conciliation at the District Cadastral Commission with the hard title and cadastral map.", claimValue: 120000000, claimCurrency: "KHR", openedAt: day(-6) },
@@ -189,26 +194,74 @@ export function buildSeed(): DB {
       { id: "d16", parentType: "client", parentId: "cl4", name: "Daniel Whitmore passport.jpg", size: 520000, mime: "image/jpeg", category: "ID copy", uploadedAt: day(-60), uploadedBy: "s9" },
     ],
     invoices: [
-      { id: "i1", number: "INV-2026-0118", parentType: "case", parentId: "c1", clientId: "cl1", billTo: "Seng Pisey", currency: "USD", vat: true, issueDate: day(-110), dueDate: day(-95), status: "Paid", paidAt: day(-100), receiptNumber: "RC-2026-0091", paymentMethod: "ABA Pay", items: [{ id: "li1", description: "Retainer for civil claim (first instance)", qty: 1, rate: 2500 }, { id: "li2", description: "Court filing fee (disbursement)", qty: 1, rate: 260 }] },
-      { id: "i2", number: "INV-2026-0164", parentType: "case", parentId: "c1", clientId: "cl1", billTo: "Seng Pisey", currency: "USD", vat: true, issueDate: day(-12), dueDate: day(3), status: "Sent", items: [{ id: "li3", description: "Hearing preparation (hours)", qty: 14, rate: 120 }, { id: "li4", description: "Engineer's report (disbursement)", qty: 1, rate: 450 }] },
-      { id: "i3", number: "INV-2026-0151", parentType: "case", parentId: "c2", clientId: "cl2", billTo: "Angkor Rice Export Co., Ltd.", currency: "USD", vat: true, issueDate: day(-40), dueDate: day(-10), status: "Overdue", items: [{ id: "li5", description: "Statement of claim and NCAC filing", qty: 1, rate: 6500 }, { id: "li6", description: "NCAC registration fee (disbursement)", qty: 1, rate: 1200 }] },
-      { id: "i4", number: "INV-2026-0157", parentType: "case", parentId: "c3", clientId: "cl3", billTo: "Tep Vannak", currency: "KHR", vat: false, issueDate: day(-30), dueDate: day(-16), status: "Paid", paidAt: day(-20), receiptNumber: "RC-2026-0102", paymentMethod: "KHQR", items: [{ id: "li7", description: "Criminal defence retainer (investigation stage)", qty: 1, rate: 8200000 }] },
-      { id: "i5", number: "INV-2026-0166", parentType: "case", parentId: "c4", clientId: "cl6", billTo: "Mekong Logistics Co., Ltd.", currency: "USD", vat: true, issueDate: day(-5), dueDate: day(10), status: "Sent", items: [{ id: "li8", description: "Arbitration Council representation (fixed fee)", qty: 1, rate: 4800 }] },
-      { id: "i6", number: "INV-2026-0167", parentType: "case", parentId: "c6", clientId: "cl9", billTo: "Hun Rithy", currency: "KHR", vat: false, issueDate: day(0), dueDate: day(14), status: "Draft", items: [{ id: "li9", description: "Land dispute conciliation (fixed fee)", qty: 1, rate: 6150000 }, { id: "li10", description: "Certified map copies (disbursement)", qty: 3, rate: 80000 }] },
-      { id: "i7", number: "INV-2026-0160", parentType: "contract", parentId: "k1", clientId: "cl8", billTo: "Nguyen Thi Lan", currency: "USD", vat: true, issueDate: day(-8), dueDate: day(7), status: "Sent", items: [{ id: "li11", description: "Lease drafting and title check", qty: 1, rate: 650 }] },
-      { id: "i8", number: "INV-2026-0149", parentType: "contract", parentId: "k4", clientId: "cl6", billTo: "Mekong Logistics Co., Ltd.", currency: "USD", vat: true, issueDate: day(-58), dueDate: day(-44), status: "Paid", paidAt: day(-46), receiptNumber: "RC-2026-0088", paymentMethod: "Bank transfer", items: [{ id: "li12", description: "Loan agreement and pledge registration", qty: 1, rate: 1800 }] },
-      { id: "i9", number: "INV-2026-0162", parentType: "contract", parentId: "k5", clientId: "cl2", billTo: "Angkor Rice Export Co., Ltd.", currency: "USD", vat: true, issueDate: day(-14), dueDate: day(1), status: "Paid", paidAt: day(-6), receiptNumber: "RC-2026-0110", paymentMethod: "Bank transfer", items: [{ id: "li13", description: "Monthly legal retainer", qty: 1, rate: 2500 }] },
-      { id: "i10", number: "INV-2026-0165", parentType: "contract", parentId: "k2", clientId: "cl5", billTo: "Ly Kimheng", currency: "USD", vat: true, issueDate: day(-3), dueDate: day(11), status: "Draft", items: [{ id: "li14", description: "Land sale contract and transfer (fixed fee)", qty: 1, rate: 1200 }] },
+      { id: "i1", createdBy: "s4", number: "INV-2026-0118", parentType: "case", parentId: "c1", clientId: "cl1", billTo: "Seng Pisey", currency: "USD", vat: true, issueDate: day(-110), dueDate: day(-95), status: "Paid", paidAt: day(-100), receiptNumber: "RC-2026-0091", paymentMethod: "ABA Pay", items: [{ id: "li1", description: "Retainer for civil claim (first instance)", qty: 1, rate: 2500 }, { id: "li2", description: "Court filing fee (disbursement)", qty: 1, rate: 260 }] },
+      { id: "i2", createdBy: "s4", shares: [{ via: "Email", at: at(-12, 15, 20), by: "s4", to: "Seng Pisey" }], number: "INV-2026-0164", parentType: "case", parentId: "c1", clientId: "cl1", billTo: "Seng Pisey", currency: "USD", vat: true, issueDate: day(-12), dueDate: day(3), status: "Sent", items: [{ id: "li3", description: "Hearing preparation (hours)", qty: 14, rate: 120 }, { id: "li4", description: "Engineer's report (disbursement)", qty: 1, rate: 450 }] },
+      { id: "i3", createdBy: "s3", number: "INV-2026-0151", parentType: "case", parentId: "c2", clientId: "cl2", billTo: "Angkor Rice Export Co., Ltd.", currency: "USD", vat: true, issueDate: day(-40), dueDate: day(-10), status: "Overdue", items: [{ id: "li5", description: "Statement of claim and NCAC filing", qty: 1, rate: 6500 }, { id: "li6", description: "NCAC registration fee (disbursement)", qty: 1, rate: 1200 }] },
+      { id: "i4", createdBy: "s3", number: "INV-2026-0157", parentType: "case", parentId: "c3", clientId: "cl3", billTo: "Tep Vannak", currency: "KHR", vat: false, issueDate: day(-30), dueDate: day(-16), status: "Paid", paidAt: day(-20), receiptNumber: "RC-2026-0102", paymentMethod: "KHQR", items: [{ id: "li7", description: "Criminal defence retainer (investigation stage)", qty: 1, rate: 8200000 }] },
+      { id: "i5", createdBy: "s8", approval: { state: "approved", requestedBy: "s8", requestedAt: at(-5, 9, 10), by: "s2", at: at(-5, 11, 40) }, shares: [{ via: "Telegram", at: at(-5, 12, 5), by: "s8", to: "Mekong Logistics Co., Ltd." }], number: "INV-2026-0166", parentType: "case", parentId: "c4", clientId: "cl6", billTo: "Mekong Logistics Co., Ltd.", currency: "USD", vat: true, issueDate: day(-5), dueDate: day(10), status: "Sent", items: [{ id: "li8", description: "Arbitration Council representation (fixed fee)", qty: 1, rate: 4800 }] },
+      { id: "i6", createdBy: "s8", approval: { state: "pending", requestedBy: "s8", requestedAt: at(0, 8, 41) }, number: "INV-2026-0167", parentType: "case", parentId: "c6", clientId: "cl9", billTo: "Hun Rithy", currency: "KHR", vat: false, issueDate: day(0), dueDate: day(14), status: "Draft", items: [{ id: "li9", description: "Land dispute conciliation (fixed fee)", qty: 1, rate: 6150000 }, { id: "li10", description: "Certified map copies (disbursement)", qty: 3, rate: 80000 }] },
+      { id: "i7", createdBy: "s6", number: "INV-2026-0160", parentType: "contract", parentId: "k1", clientId: "cl8", billTo: "Nguyen Thi Lan", currency: "USD", vat: true, issueDate: day(-8), dueDate: day(7), status: "Sent", items: [{ id: "li11", description: "Lease drafting and title check", qty: 1, rate: 650 }] },
+      { id: "i8", createdBy: "s3", number: "INV-2026-0149", parentType: "contract", parentId: "k4", clientId: "cl6", billTo: "Mekong Logistics Co., Ltd.", currency: "USD", vat: true, issueDate: day(-58), dueDate: day(-44), status: "Paid", paidAt: day(-46), receiptNumber: "RC-2026-0088", paymentMethod: "Bank transfer", items: [{ id: "li12", description: "Loan agreement and pledge registration", qty: 1, rate: 1800 }] },
+      { id: "i9", createdBy: "s1", number: "INV-2026-0162", parentType: "contract", parentId: "k5", clientId: "cl2", billTo: "Angkor Rice Export Co., Ltd.", currency: "USD", vat: true, issueDate: day(-14), dueDate: day(1), status: "Paid", paidAt: day(-6), receiptNumber: "RC-2026-0110", paymentMethod: "Bank transfer", items: [{ id: "li13", description: "Monthly legal retainer", qty: 1, rate: 2500 }] },
+      { id: "i10", createdBy: "s6", number: "INV-2026-0165", parentType: "contract", parentId: "k2", clientId: "cl5", billTo: "Ly Kimheng", currency: "USD", vat: true, issueDate: day(-3), dueDate: day(11), status: "Draft", items: [{ id: "li14", description: "Land sale contract and transfer (fixed fee)", qty: 1, rate: 1200 }] },
+      { id: "i11", createdBy: "s7", approval: { state: "pending", requestedBy: "s7", requestedAt: at(0, 9, 25) }, number: "INV-2026-0168", parentType: "case", parentId: "c3", clientId: "cl3", billTo: "Tep Vannak", currency: "KHR", vat: false, issueDate: day(0), dueDate: day(14), status: "Draft", items: [{ id: "li15", description: "Attendance at questioning by investigating judge", qty: 1, rate: 2400000 }, { id: "li16", description: "Travel to Siem Reap (disbursement)", qty: 1, rate: 320000 }] },
     ],
     drafts: [],
+    audit: seedAudit(),
     activity: [
-      { id: "a1", at: at(0, 8, 12), text: "Chan Sophea updated the witness list for CV-2026-014", kind: "task", link: "case-c1" },
-      { id: "a2", at: at(0, 8, 40), text: "Invoice INV-2026-0167 drafted for Hun Rithy", kind: "billing", link: "case-c6" },
-      { id: "a3", at: at(-1, 17, 5), text: "Pich Sovann uploaded Hard title certificate.jpg", kind: "document", link: "case-c6" },
-      { id: "a4", at: at(-1, 15, 30), text: "Lease CT-2026-031 moved to Awaiting signature", kind: "contract", link: "contract-k1" },
-      { id: "a5", at: at(-2, 11, 0), text: "New client Sim Bunthoeun added", kind: "client", link: "clients" },
-      { id: "a6", at: at(-3, 9, 20), text: "Receipt RC-2026-0110 issued to Angkor Rice Export", kind: "billing", link: "billing" },
-      { id: "a7", at: at(-4, 16, 45), text: "Case LP-2026-012 opened for Hun Rithy", kind: "case", link: "case-c6" },
+      { id: "a1", actorId: "s2", at: at(0, 8, 12), text: "Chan Sophea updated the witness list for CV-2026-014", kind: "task", link: "case-c1" },
+      { id: "a2", actorId: "s8", at: at(0, 8, 40), text: "Invoice INV-2026-0167 drafted for Hun Rithy", kind: "billing", link: "case-c6" },
+      { id: "a3", actorId: "s7", at: at(-1, 17, 5), text: "Pich Sovann uploaded Hard title certificate.jpg", kind: "document", link: "case-c6" },
+      { id: "a4", actorId: "s4", at: at(-1, 15, 30), text: "Lease CT-2026-031 moved to Awaiting signature", kind: "contract", link: "contract-k1" },
+      { id: "a5", actorId: "s9", at: at(-2, 11, 0), text: "New client Sim Bunthoeun added", kind: "client", link: "clients" },
+      { id: "a6", actorId: "s8", at: at(-3, 9, 20), text: "Receipt RC-2026-0110 issued to Angkor Rice Export", kind: "billing", link: "billing" },
+      { id: "a7", actorId: "s1", at: at(-4, 16, 45), text: "Case LP-2026-012 opened for Hun Rithy", kind: "case", link: "case-c6" },
     ],
   };
+}
+
+type SeedStaff = Omit<Staff, "access" | "account" | "lastSignIn">;
+
+function withAccess(list: SeedStaff[]): Staff[] {
+  return list.map((s, i) => ({
+    ...s,
+    access: accessForRole(s.role),
+    account: s.id === "s10" ? "Invited" : s.status === "Inactive" ? "Disabled" : "Active",
+    lastSignIn: s.id === "s10" ? undefined : at(-(i % 3), 8 + i, 5 * i),
+    ...(s.id === "s10" ? { invitedAt: at(-2, 10, 15), invitedBy: "s1" } : {}),
+  }));
+}
+
+/** A few days of sample audit history so the audit trail is not empty. */
+function seedAudit(): AuditEntry[] {
+  const e = (n: number, hh: number, mm: number, actorId: string, action: AuditEntry["action"], entity: string, label: string, summary: string, extra: Partial<AuditEntry> = {}): AuditEntry => ({
+    id: `au-${n}-${hh}-${mm}-${actorId}`,
+    at: at(n, hh, mm),
+    actorId,
+    action,
+    entity,
+    label,
+    summary,
+    ...extra,
+  });
+  return [
+    e(0, 9, 25, "s7", "submit", "Invoice", "INV-2026-0168", "Sent invoice for Tep Vannak to Keo Ratanak for approval", { link: "case-c3" }),
+    e(0, 9, 24, "s7", "create", "Invoice", "INV-2026-0168", "Drafted invoice for Tep Vannak", { link: "case-c3" }),
+    e(0, 8, 41, "s8", "submit", "Invoice", "INV-2026-0167", "Sent invoice for Hun Rithy to the partners for approval", { link: "case-c6" }),
+    e(0, 8, 40, "s8", "create", "Invoice", "INV-2026-0167", "Drafted invoice for Hun Rithy", { link: "case-c6" }),
+    e(0, 8, 12, "s2", "update", "Task", "Witness list", "Updated a task on CV-2026-014", { link: "case-c1", changes: [{ field: "Status", from: "To do", to: "In progress" }] }),
+    e(0, 8, 2, "s2", "sign_in", "Session", "Chan Sophea", "Signed in"),
+    e(0, 7, 55, "s8", "sign_in", "Session", "Nhem Sokha", "Signed in"),
+    e(-1, 17, 5, "s7", "create", "Document", "Hard title certificate.jpg", "Uploaded a document to LP-2026-012", { link: "case-c6" }),
+    e(-1, 15, 30, "s4", "update", "Contract", "CT-2026-031", "Changed contract status", { link: "contract-k1", changes: [{ field: "Status", from: "Under review", to: "Awaiting signature" }] }),
+    e(-1, 11, 10, "s9", "denied", "Invoice", "INV-2026-0151", "Tried to delete an invoice without permission"),
+    e(-2, 11, 0, "s9", "create", "Client", "Sim Bunthoeun", "Added a client", { link: "clients" }),
+    e(-2, 10, 15, "s1", "invite", "Staff", "Tan Malis", "Invited malis.tan@mekonglaw.com.kh as Attorney assistant", { link: "team" }),
+    e(-3, 9, 20, "s8", "update", "Invoice", "INV-2026-0149", "Recorded payment and issued receipt RC-2026-0110", { link: "billing", changes: [{ field: "Status", from: "Sent", to: "Paid" }] }),
+    e(-4, 16, 45, "s1", "create", "Case", "LP-2026-012", "Opened case for Hun Rithy", { link: "case-c6" }),
+    e(-5, 12, 5, "s8", "share", "Invoice", "INV-2026-0166", "Sent INV-2026-0166 to Mekong Logistics Co., Ltd. by Telegram", { link: "billing", changes: [{ field: "Status", from: "Draft", to: "Sent" }] }),
+    e(-5, 11, 40, "s2", "approve", "Invoice", "INV-2026-0166", "Approved invoice drafted by Nhem Sokha", { link: "case-c4" }),
+    e(-5, 9, 10, "s8", "submit", "Invoice", "INV-2026-0166", "Sent invoice for Mekong Logistics to Chan Sophea for approval", { link: "case-c4" }),
+    e(-5, 9, 0, "s1", "settings", "Firm", "Firm settings", "Changed invoice language", { changes: [{ field: "Invoice language", from: "English", to: "Khmer" }] }),
+  ];
 }

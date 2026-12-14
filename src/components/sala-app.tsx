@@ -3,7 +3,14 @@
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
 import { AppShell } from "@/components/app-shell";
-import { DBProvider, useDB } from "@/lib/store";
+import { DBProvider, useDB, useSignedOut } from "@/lib/store";
+import type { Permission } from "@/lib/permissions";
+import { accessLabel } from "@/lib/permissions";
+import { AuthView } from "@/views/auth";
+import { AuditView } from "@/views/audit";
+import { ShieldX } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import type { View } from "@/lib/router";
 import { useRoute } from "@/lib/router";
 import { UIStateProvider, useUI } from "@/lib/ui-state";
 import { DashboardView } from "@/views/dashboard";
@@ -24,15 +31,71 @@ import { TemplatesView } from "@/views/templates";
 import { SettingsView } from "@/views/settings";
 import { SetupView } from "@/views/setup";
 
+const NEEDS: Partial<Record<View, Permission>> = {
+  cases: "matters.view",
+  case: "matters.view",
+  contracts: "matters.view",
+  contract: "matters.view",
+  templates: "matters.view",
+  clients: "clients.view",
+  client: "clients.view",
+  billing: "billing.view",
+  team: "team.view",
+  settings: "settings.manage",
+  audit: "audit.view",
+  setup: "settings.manage",
+};
+
+const PAGE_NAME: Partial<Record<View, string>> = {
+  cases: "cases",
+  case: "this case",
+  contracts: "contracts",
+  contract: "this contract",
+  templates: "document templates",
+  clients: "clients",
+  client: "this client",
+  billing: "billing",
+  team: "the team list",
+  settings: "firm settings",
+  audit: "the audit trail",
+  setup: "firm setup",
+};
+
+function NoAccess({ view }: { view: View }) {
+  const { access, previewing } = useDB();
+  return (
+    <div className="mx-auto mt-10 max-w-md rounded-lg border bg-card p-8 text-center">
+      <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-muted">
+        <ShieldX className="size-6 text-muted-foreground" />
+      </div>
+      <h1 className="mt-4 text-lg font-semibold">You don&apos;t have access to {PAGE_NAME[view] ?? "this page"}</h1>
+      <p className="mt-1 text-sm text-muted-foreground">
+        {previewing ? "You're previewing" : "You have"} {accessLabel(access)} access. A partner can change access levels on the Team page.
+      </p>
+      <Button asChild className="mt-5">
+        <a href="#dashboard">Go to the dashboard</a>
+      </Button>
+    </div>
+  );
+}
+
+function Gate() {
+  const signedOut = useSignedOut();
+  if (signedOut) return <AuthView />;
+  return <Routes />;
+}
+
 function Routes() {
   const { view, id } = useRoute();
-  const { db } = useDB();
+  const { db, can } = useDB();
   const ui = useUI();
 
-  if (!db.firm.setupDone || view === "setup") return <SetupView />;
+  if ((!db.firm.setupDone || view === "setup") && can("settings.manage")) return <SetupView />;
 
+  const need = NEEDS[view];
   let page: React.ReactNode;
-  switch (view) {
+  if (need && !can(need)) page = <NoAccess view={view} />;
+  else switch (view) {
     case "cases":
       page = <CasesView />;
       break;
@@ -66,6 +129,9 @@ function Routes() {
     case "settings":
       page = <SettingsView />;
       break;
+    case "audit":
+      page = <AuditView />;
+      break;
     default:
       page = <DashboardView />;
   }
@@ -85,8 +151,8 @@ export function SalaApp() {
     <DBProvider>
       <UIStateProvider>
         <TooltipProvider>
-          <Routes />
-          <Toaster position="bottom-right" richColors closeButton />
+          <Gate />
+          <Toaster position="bottom-right" closeButton />
         </TooltipProvider>
       </UIStateProvider>
     </DBProvider>

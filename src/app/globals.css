@@ -4,9 +4,9 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  --font-sans: var(--font-geist-sans), "Kantumruy Pro", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
-  --font-khmer: "Kantumruy Pro", var(--font-geist-sans), sans-serif;
+  --font-sans: "IBM Plex Sans", "Kantumruy Pro", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --font-khmer: "Kantumruy Pro", "IBM Plex Sans", sans-serif;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -27,7 +27,8 @@
   --color-ring: var(--ring);
   --color-success: var(--success);
   --color-warning: var(--warning);
-  --color-brand-red: var(--brand-red);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-brass: var(--brass);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
@@ -73,72 +74,88 @@
   }
 }
 
-/* Palette: Cambodian flag blue as primary, flag red as a sharp accent. */
+/*
+  Palette: "Navy & Slate".
+  - Cool slate neutrals carry almost all of the interface (text, surfaces, borders).
+  - One deep navy is the only action color: buttons, links, focus, selected states.
+  - Status colors are reserved for meaning: red = overdue, errors and destructive actions;
+    amber = waiting or needs attention; green = paid, approved, done.
+  - A muted brass is the heritage accent, used only for the firm mark and the active
+    navigation marker.
+  Text colors meet WCAG AA (4.5:1) on their usual backgrounds.
+*/
 :root {
-  --radius: 0.625rem;
-  --background: oklch(0.985 0.003 260);
-  --foreground: oklch(0.18 0.03 265);
+  --radius: 0.5rem;
+  --background: oklch(0.984 0.003 248);
+  --foreground: oklch(0.22 0.025 257);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.18 0.03 265);
+  --card-foreground: oklch(0.22 0.025 257);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.18 0.03 265);
-  --primary: oklch(0.36 0.19 264);
-  --primary-foreground: oklch(0.98 0.01 260);
-  --secondary: oklch(0.955 0.012 262);
-  --secondary-foreground: oklch(0.25 0.06 265);
-  --muted: oklch(0.955 0.008 262);
-  --muted-foreground: oklch(0.5 0.03 265);
-  --accent: oklch(0.94 0.025 262);
-  --accent-foreground: oklch(0.25 0.08 265);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.91 0.01 262);
-  --input: oklch(0.89 0.012 262);
-  --ring: oklch(0.5 0.17 264);
-  --success: oklch(0.6 0.14 155);
-  --warning: oklch(0.72 0.15 70);
-  --brand-red: oklch(0.58 0.23 25);
-  --chart-1: oklch(0.45 0.19 264);
-  --chart-2: oklch(0.6 0.22 25);
-  --chart-3: oklch(0.65 0.13 185);
-  --chart-4: oklch(0.75 0.15 75);
-  --chart-5: oklch(0.55 0.15 310);
-  --sidebar: oklch(0.24 0.1 265);
-  --sidebar-foreground: oklch(0.92 0.02 260);
-  --sidebar-primary: oklch(0.98 0.01 260);
-  --sidebar-primary-foreground: oklch(0.3 0.15 265);
-  --sidebar-accent: oklch(0.31 0.11 265);
-  --sidebar-accent-foreground: oklch(0.98 0.01 260);
-  --sidebar-border: oklch(0.33 0.09 265);
+  --popover-foreground: oklch(0.22 0.025 257);
+  --primary: oklch(0.36 0.085 255);
+  --primary-foreground: oklch(0.985 0.003 248);
+  --secondary: oklch(0.96 0.006 250);
+  --secondary-foreground: oklch(0.3 0.04 257);
+  --muted: oklch(0.962 0.005 250);
+  --muted-foreground: oklch(0.5 0.022 257);
+  --accent: oklch(0.948 0.012 252);
+  --accent-foreground: oklch(0.3 0.06 256);
+  --destructive: oklch(0.52 0.18 27);
+  --border: oklch(0.912 0.007 252);
+  --input: oklch(0.875 0.01 252);
+  --ring: oklch(0.52 0.1 255);
+  --success: oklch(0.5 0.105 158);
+  --warning: oklch(0.78 0.14 78);
+  --warning-foreground: oklch(0.47 0.1 62);
+  --brass: oklch(0.74 0.09 82);
+  --chart-1: oklch(0.42 0.085 255);
+  --chart-2: oklch(0.58 0.08 200);
+  --chart-3: oklch(0.72 0.1 82);
+  --chart-4: oklch(0.62 0.035 255);
+  --chart-5: oklch(0.5 0.08 330);
+  --sidebar: oklch(0.235 0.04 257);
+  --sidebar-foreground: oklch(0.86 0.015 250);
+  --sidebar-primary: oklch(0.78 0.085 82);
+  --sidebar-primary-foreground: oklch(0.22 0.04 257);
+  --sidebar-accent: oklch(0.3 0.045 257);
+  --sidebar-accent-foreground: oklch(0.985 0.003 248);
+  --sidebar-border: oklch(0.32 0.04 257);
 }
 
 .dark {
-  --background: oklch(0.16 0.025 265);
-  --foreground: oklch(0.95 0.01 260);
-  --card: oklch(0.2 0.03 265);
-  --card-foreground: oklch(0.95 0.01 260);
-  --popover: oklch(0.2 0.03 265);
-  --popover-foreground: oklch(0.95 0.01 260);
-  --primary: oklch(0.68 0.15 262);
-  --primary-foreground: oklch(0.15 0.04 265);
-  --secondary: oklch(0.27 0.035 265);
-  --secondary-foreground: oklch(0.95 0.01 260);
-  --muted: oklch(0.26 0.03 265);
-  --muted-foreground: oklch(0.7 0.03 262);
-  --accent: oklch(0.3 0.05 265);
-  --accent-foreground: oklch(0.95 0.01 260);
-  --destructive: oklch(0.7 0.19 22);
+  --background: oklch(0.17 0.014 257);
+  --foreground: oklch(0.94 0.006 250);
+  --card: oklch(0.205 0.017 257);
+  --card-foreground: oklch(0.94 0.006 250);
+  --popover: oklch(0.215 0.018 257);
+  --popover-foreground: oklch(0.94 0.006 250);
+  --primary: oklch(0.74 0.085 250);
+  --primary-foreground: oklch(0.19 0.03 257);
+  --secondary: oklch(0.26 0.018 257);
+  --secondary-foreground: oklch(0.94 0.006 250);
+  --muted: oklch(0.25 0.016 257);
+  --muted-foreground: oklch(0.71 0.016 250);
+  --accent: oklch(0.28 0.025 257);
+  --accent-foreground: oklch(0.96 0.006 250);
+  --destructive: oklch(0.69 0.16 24);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.6 0.15 262);
-  --success: oklch(0.7 0.14 155);
-  --warning: oklch(0.78 0.14 75);
-  --brand-red: oklch(0.68 0.2 25);
-  --sidebar: oklch(0.13 0.03 265);
-  --sidebar-foreground: oklch(0.9 0.02 260);
-  --sidebar-primary: oklch(0.68 0.15 262);
-  --sidebar-primary-foreground: oklch(0.15 0.04 265);
-  --sidebar-accent: oklch(0.22 0.04 265);
-  --sidebar-accent-foreground: oklch(0.98 0.01 260);
+  --ring: oklch(0.62 0.09 252);
+  --success: oklch(0.72 0.12 158);
+  --warning: oklch(0.8 0.13 80);
+  --warning-foreground: oklch(0.83 0.12 82);
+  --brass: oklch(0.78 0.09 82);
+  --chart-1: oklch(0.68 0.09 252);
+  --chart-2: oklch(0.7 0.08 200);
+  --chart-3: oklch(0.78 0.1 82);
+  --chart-4: oklch(0.62 0.03 255);
+  --chart-5: oklch(0.66 0.09 330);
+  --sidebar: oklch(0.145 0.014 257);
+  --sidebar-foreground: oklch(0.86 0.012 250);
+  --sidebar-primary: oklch(0.78 0.085 82);
+  --sidebar-primary-foreground: oklch(0.2 0.03 257);
+  --sidebar-accent: oklch(0.23 0.02 257);
+  --sidebar-accent-foreground: oklch(0.97 0.004 250);
   --sidebar-border: oklch(1 0 0 / 8%);
 }
 
@@ -157,20 +174,41 @@
   .font-khmer {
     font-family: var(--font-khmer);
   }
-  /* Rich text editor (Tiptap) */
-  .doc-prose { @apply text-[15px] leading-7; }
-  .doc-prose h1 { @apply mb-4 text-center text-xl font-bold; }
-  .doc-prose h2 { @apply mt-6 mb-2 text-base font-semibold; }
-  .doc-prose h3 { @apply mt-4 mb-2 font-semibold; }
-  .doc-prose p { @apply mb-3; }
+  .font-moul {
+    font-family: "Moul", var(--font-khmer), serif;
+  }
+  /* Printed invoices and receipts: Khmer in Siemreap, Latin in the app's sans face. */
+  .invoice-sheet {
+    font-family: "Siemreap", "IBM Plex Sans", ui-sans-serif, sans-serif;
+  }
+  /* Legal documents (Tiptap) on an A4 sheet. Khmer body text in Siemreap, headings in Moul,
+     as on Cambodian official documents. Latin text falls back to a serif face. */
+  .doc-prose { font-family: "Siemreap", "Times New Roman", "Liberation Serif", serif; font-size: 15px; line-height: 1.9; }
+  .doc-prose h1 { @apply mt-2 mb-3 text-center text-[19px]; font-family: "Moul", "Times New Roman", serif; font-weight: 700; font-synthesis: none; line-height: 2.3rem; }
+  .doc-prose h2 { @apply mt-5 mb-1.5 text-[15px] font-bold; line-height: 1.9; }
+  .doc-prose h3 { @apply mt-4 mb-2 font-bold; }
+  .doc-prose h4 { @apply mb-0 text-center text-[17px] font-normal; font-family: "Moul", "Times New Roman", serif; line-height: 2.3rem; }
+  .doc-prose h1 + p, .doc-prose h4 + p { @apply text-[13px]; }
+  .doc-prose p { @apply mb-2.5; text-align: justify; }
   .doc-prose ul { @apply mb-3 list-disc pl-6; }
   .doc-prose ol { @apply mb-3 list-decimal pl-6; }
-  .doc-prose mark { @apply rounded bg-amber-200/70 px-0.5 dark:bg-amber-400/30; }
+  .doc-prose mark { @apply rounded bg-amber-200/70 px-0.5; }
   .doc-prose hr { @apply my-6; }
-  .doc-prose .ProseMirror { outline: none; min-height: 420px; }
+  .doc-prose .ProseMirror { outline: none; }
+  /* Signature blocks are borderless two-column tables. */
+  .doc-prose table { @apply my-5 w-full table-fixed border-collapse; }
+  .doc-prose td, .doc-prose th { @apply px-2 py-2 align-top; }
+  .doc-prose td p { @apply mb-0; }
+  .doc-prose [style*="text-align: right"] { text-align: right; }
   .doc-prose [data-text-align="center"], .doc-prose [style*="text-align: center"] { text-align: center; }
 }
 
 @media print {
   .no-print { display: none !important; }
+}
+
+/* Icons: one library (Lucide) at one stroke weight, close to the weight of body text.
+   Sizes: 14px beside small text, 16px beside body text, 20px only in empty states. */
+svg.lucide {
+  stroke-width: 1.5;
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Briefcase, CalendarClock, Gavel, LayoutGrid, ListTodo, Plus, Rows3, Search } from "lucide-react";
+import { Briefcase, LayoutGrid, Plus, Rows3, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -9,9 +9,6 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CaseStatusBadge, EmptyState, PageHeader, PriorityDot, StaffStack } from "@/components/common";
-import { BlurFade } from "@/components/magicui/blur-fade";
-import { MagicCard } from "@/components/magicui/magic-card";
-import { NumberTicker } from "@/components/magicui/number-ticker";
 import { CASE_STATUSES, CASE_TYPES } from "@/lib/constants";
 import { fmtDate, relDays, todayISO } from "@/lib/format";
 import { navigate } from "@/lib/router";
@@ -58,10 +55,10 @@ export function CasesView() {
   const active = db.cases.filter((c) => c.status !== "Closed");
   const hearings7 = db.events.filter((e) => e.parentType === "case" && e.kind === "Hearing" && e.date >= today && relDaysNum(e.date) <= 7).length;
   const stats = [
-    { label: "Open cases", value: active.length, icon: Briefcase },
-    { label: "Hearings in 7 days", value: hearings7, icon: Gavel },
-    { label: "Open tasks", value: db.tasks.filter((t) => t.parentType === "case" && t.status !== "done").length, icon: ListTodo },
-    { label: "Urgent or high priority", value: active.filter((c) => c.priority === "Urgent" || c.priority === "High").length, icon: CalendarClock },
+    { label: "Open cases", value: active.length },
+    { label: "Hearings in 7 days", value: hearings7 },
+    { label: "Open tasks", value: db.tasks.filter((t) => t.parentType === "case" && t.status !== "done").length },
+    { label: "Urgent or high priority", value: active.filter((c) => c.priority === "Urgent" || c.priority === "High").length },
   ];
   const lawyers = db.staff.filter((s) => s.barNo || s.role === "Trainee lawyer");
 
@@ -79,22 +76,19 @@ export function CasesView() {
       />
 
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {stats.map((s, i) => (
-          <BlurFade key={s.label} delay={0.05 * i}>
+        {stats.map((s) => (
+          <div key={s.label}>
             <Card className="gap-1 py-4">
-              <CardContent className="flex items-center gap-3 px-4">
-                <div className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                  <s.icon className="size-4" />
-                </div>
+              <CardContent className="px-4">
                 <div>
-                  <p className="text-2xl leading-none font-semibold">
-                    <NumberTicker value={s.value} />
+                  <p className="text-2xl leading-none font-semibold tracking-tight tabular-nums">
+                    {(s.value).toLocaleString("en-US")}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">{s.label}</p>
                 </div>
               </CardContent>
             </Card>
-          </BlurFade>
+          </div>
         ))}
       </div>
 
@@ -167,8 +161,8 @@ export function CasesView() {
           }
         />
       ) : layout === "table" ? (
-        <BlurFade>
-          <div className="rounded-xl border bg-card">
+        <div>
+          <div className="rounded-lg border bg-card">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -225,13 +219,13 @@ export function CasesView() {
               </TableBody>
             </Table>
           </div>
-        </BlurFade>
+        </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {cases.map((c, i) => (
-            <BlurFade key={c.id} delay={0.04 * i}>
+          {cases.map((c) => (
+            <div key={c.id}>
               <CaseCard c={c} hearing={nextHearing.get(c.id)} tasks={openTasks.get(c.id) ?? 0} />
-            </BlurFade>
+            </div>
           ))}
         </div>
       )}
@@ -247,8 +241,8 @@ function CaseCard({ c, hearing, tasks }: { c: LegalCase; hearing?: CalEvent; tas
   const { client } = useDB();
   const meta = CASE_TYPES.find((t) => t.value === c.type);
   return (
-    <a href={`#case-${c.id}`} className="block h-full rounded-xl">
-      <MagicCard className="h-full rounded-xl shadow-xs">
+    <a href={`#case-${c.id}`} className="block h-full rounded-lg">
+      <div className="border bg-card transition-colors hover:border-foreground/25 h-full rounded-lg">
         <div className="flex h-full flex-col gap-3 p-4">
           <div className="flex items-start justify-between gap-2">
             <span className="flex items-center gap-2">
@@ -281,7 +275,7 @@ function CaseCard({ c, hearing, tasks }: { c: LegalCase; hearing?: CalEvent; tas
             </span>
           </div>
         </div>
-      </MagicCard>
+      </div>
     </a>
   );
 }

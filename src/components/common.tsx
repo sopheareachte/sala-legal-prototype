@@ -8,7 +8,6 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { BlurFade } from "@/components/magicui/blur-fade";
 import { cn } from "@/lib/utils";
 import { initials } from "@/lib/format";
 import { useDB } from "@/lib/store";
@@ -28,7 +27,7 @@ export function PageHeader({
   children?: React.ReactNode;
 }) {
   return (
-    <BlurFade className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
       <div className="min-w-0">
         <h1 className="text-2xl font-semibold tracking-tight sm:text-[28px]">{title}</h1>
         {kh && <p className="font-khmer text-sm text-muted-foreground">{kh}</p>}
@@ -36,7 +35,7 @@ export function PageHeader({
         {children}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
-    </BlurFade>
+    </div>
   );
 }
 
@@ -102,9 +101,9 @@ export function InvoiceStatusBadge({ status }: { status: InvoiceStatus }) {
 
 const PRIORITY_DOT: Record<Priority, string> = {
   Low: "bg-muted-foreground/40",
-  Medium: "bg-chart-3",
+  Medium: "bg-chart-4",
   High: "bg-warning",
-  Urgent: "bg-brand-red",
+  Urgent: "bg-destructive",
 };
 export function PriorityDot({ priority, withLabel }: { priority: Priority; withLabel?: boolean }) {
   return (
@@ -115,18 +114,6 @@ export function PriorityDot({ priority, withLabel }: { priority: Priority; withL
   );
 }
 
-const AVATAR_TONES = [
-  "bg-[oklch(0.9_0.05_264)] text-[oklch(0.35_0.15_264)]",
-  "bg-[oklch(0.9_0.06_25)] text-[oklch(0.45_0.18_25)]",
-  "bg-[oklch(0.9_0.06_185)] text-[oklch(0.4_0.1_185)]",
-  "bg-[oklch(0.92_0.07_80)] text-[oklch(0.45_0.12_70)]",
-  "bg-[oklch(0.9_0.06_310)] text-[oklch(0.42_0.14_310)]",
-];
-function toneFor(name: string) {
-  let h = 0;
-  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) % 997;
-  return AVATAR_TONES[h % AVATAR_TONES.length];
-}
 
 export function PersonAvatar({
   name,
@@ -140,7 +127,7 @@ export function PersonAvatar({
   return (
     <Avatar className={className}>
       {photo && <AvatarImage src={photo} alt={name} />}
-      <AvatarFallback className={toneFor(name)}>{initials(name)}</AvatarFallback>
+      <AvatarFallback className="bg-muted text-[0.8em] font-medium text-foreground/80">{initials(name)}</AvatarFallback>
     </Avatar>
   );
 }
@@ -279,7 +266,7 @@ export function PhotoUpload({
         onClick={() => ref.current?.click()}
         className={cn(
           "group relative flex size-20 shrink-0 cursor-pointer items-center justify-center overflow-hidden border-2 border-dashed border-input bg-muted/50 text-muted-foreground transition hover:border-primary hover:text-primary",
-          shape === "circle" ? "rounded-full" : "rounded-xl"
+          shape === "circle" ? "rounded-full" : "rounded-lg"
         )}
       >
         {value ? (
@@ -333,10 +320,8 @@ export function EmptyState({
   className?: string;
 }) {
   return (
-    <div className={cn("flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed px-6 py-10 text-center", className)}>
-      <div className="flex size-10 items-center justify-center rounded-full bg-primary/10 text-primary">
-        <Icon className="size-5" />
-      </div>
+    <div className={cn("flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed px-6 py-10 text-center", className)}>
+      <Icon className="size-5 shrink-0 text-muted-foreground" />
       <p className="font-medium">{title}</p>
       {description && <p className="max-w-sm text-sm text-muted-foreground">{description}</p>}
       {action && <div className="mt-2">{action}</div>}
@@ -346,7 +331,7 @@ export function EmptyState({
 
 export function SampleNotice({ className }: { className?: string }) {
   return (
-    <p className={cn("rounded-md bg-warning/15 px-3 py-2 text-xs text-amber-800 dark:text-warning", className)}>
+    <p className={cn("rounded-md bg-warning/15 px-3 py-2 text-xs text-warning-foreground", className)}>
       Sample template for the prototype only. Placeholder text, not legal advice; have a Cambodian lawyer write the real version.
     </p>
   );

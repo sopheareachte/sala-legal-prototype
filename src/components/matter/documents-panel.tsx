@@ -19,12 +19,12 @@ import { cn } from "@/lib/utils";
 function DocIcon({ mime, className }: { mime: string; className?: string }) {
   if (mime.startsWith("image/")) return <FileImage className={cn("text-chart-3", className)} />;
   if (mime.includes("zip")) return <FileArchive className={cn("text-chart-4", className)} />;
-  return <FileText className={cn("text-brand-red", className)} />;
+  return <FileText className={cn("text-primary", className)} />;
 }
 
 /** Upload area and list of documents for a case, contract or client. Files stay in this browser tab. */
 export function DocumentsPanel({ parentType, parentId, defaultCategory = "Evidence" }: { parentType: ParentType; parentId: string; defaultCategory?: string }) {
-  const { db, upsert, remove, staff, me, log } = useDB();
+  const { db, upsert, remove, staff, me, log, can } = useDB();
   const docs = useMemo(() => db.docs.filter((d) => d.parentType === parentType && d.parentId === parentId), [db.docs, parentId, parentType]);
   const [category, setCategory] = useState(defaultCategory);
   const [filter, setFilter] = useState("all");
@@ -74,13 +74,11 @@ export function DocumentsPanel({ parentType, parentId, defaultCategory = "Eviden
           add(e.dataTransfer.files);
         }}
         className={cn(
-          "flex flex-col items-center gap-3 rounded-xl border-2 border-dashed p-6 text-center transition-colors sm:flex-row sm:text-left",
+          "flex flex-col items-center gap-3 rounded-lg border-2 border-dashed p-6 text-center transition-colors sm:flex-row sm:text-left",
           drag ? "border-primary bg-primary/5" : "border-input bg-muted/30"
         )}
       >
-        <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-          <UploadCloud className="size-5" />
-        </div>
+        <UploadCloud className="size-5 shrink-0 text-muted-foreground" />
         <div className="flex-1">
           <p className="font-medium">Drop files here or browse</p>
           <p className="text-sm text-muted-foreground">ID copies, land titles, evidence, court filings. PDF, images, Word.</p>
@@ -117,7 +115,7 @@ export function DocumentsPanel({ parentType, parentId, defaultCategory = "Eviden
       {docs.length === 0 ? (
         <EmptyState icon={FileText} title="No documents yet" description="Uploaded files appear here, grouped by category." />
       ) : (
-        <div className="rounded-xl border bg-card">
+        <div className="rounded-lg border bg-card">
           <div className="flex flex-col gap-2 border-b p-3 sm:flex-row sm:items-center">
             <div className="relative flex-1">
               <Search className="absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
@@ -162,17 +160,18 @@ export function DocumentsPanel({ parentType, parentId, defaultCategory = "Eviden
                       <Button variant="ghost" size="icon-sm" onClick={() => setPreview(d)} aria-label="Preview">
                         <Eye />
                       </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        onClick={() => {
-                          remove("docs", d.id);
-                          toast("Document removed");
-                        }}
-                        aria-label="Delete"
-                      >
-                        <Trash2 />
-                      </Button>
+                      {can("matters.delete") && (
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          onClick={() => {
+                            if (remove("docs", d.id)) toast(`${d.name} removed`, { action: { label: "Undo", onClick: () => upsert("docs", d) } });
+                          }}
+                          aria-label={`Delete ${d.name}`}
+                        >
+                          <Trash2 />
+                        </Button>
+                      )}
                     </div>
                   </TableCell>
                 </TableRow>

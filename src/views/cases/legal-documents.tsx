@@ -9,20 +9,22 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { EmptyState, SampleNotice } from "@/components/common";
 import { DocEditor } from "@/components/matter/doc-editor";
-import { BlurFade } from "@/components/magicui/blur-fade";
 import { fmtDate, todayISO, uid } from "@/lib/format";
 import { useDB } from "@/lib/store";
-import { TEMPLATES, fillTemplate, templatesFor } from "@/lib/templates";
+import { TEMPLATES, fillTemplate, templateHtml, templatesFor } from "@/lib/templates";
+import { DocLangToggle } from "@/components/lang-toggle";
+import type { DocLang } from "@/lib/types";
 import type { Draft, LegalCase } from "@/lib/types";
 
 /** Case documents drafted from sample templates, edited in the rich text editor. */
 export function LegalDocuments({ legalCase }: { legalCase: LegalCase }) {
-  const { db, upsert, remove, log, client, staff } = useDB();
+  const { db, upsert, remove, log, client, staff, can } = useDB();
   const drafts = useMemo(
     () => db.drafts.filter((d) => d.parentType === "case" && d.parentId === legalCase.id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
     [db.drafts, legalCase.id]
   );
   const [picking, setPicking] = useState(false);
+  const [lang, setLang] = useState<DocLang | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [html, setHtml] = useState("");
   const [title, setTitle] = useState("");
@@ -44,7 +46,7 @@ export function LegalDocuments({ legalCase }: { legalCase: LegalCase }) {
       parentId: legalCase.id,
       title: `${t.name} – ${legalCase.ref}`,
       templateId,
-      html: fillTemplate(t.html, {
+      html: fillTemplate(templateHtml(t, lang ?? db.firm.docLang), {
         firm: db.firm,
         client: client(legalCase.clientId),
         legalCase,
@@ -145,16 +147,14 @@ export function LegalDocuments({ legalCase }: { legalCase: LegalCase }) {
         />
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {drafts.map((d, i) => {
+          {drafts.map((d) => {
             const t = TEMPLATES.find((x) => x.id === d.templateId);
             return (
-              <BlurFade key={d.id} delay={0.04 * i}>
-                <Card className="h-full gap-3 py-4 transition-shadow hover:shadow-md">
+              <div key={d.id}>
+                <Card className="h-full gap-3 py-4 transition-colors hover:border-foreground/25">
                   <CardContent className="flex h-full flex-col gap-3 px-4">
                     <button type="button" onClick={() => open(d)} className="flex cursor-pointer items-start gap-3 text-left">
-                      <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-brand-red/10 text-brand-red">
-                        <FileText className="size-5" />
-                      </div>
+                      <FileText className="size-5 shrink-0 text-muted-foreground" />
                       <span className="min-w-0">
                         <span className="line-clamp-2 font-medium hover:underline">{d.title}</span>
                         {t?.kh && <span className="block font-khmer text-xs text-muted-foreground">{t.kh}</span>}
@@ -166,22 +166,23 @@ export function LegalDocuments({ legalCase }: { legalCase: LegalCase }) {
                         <Button variant="ghost" size="sm" onClick={() => open(d)}>
                           Open
                         </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label="Delete document"
-                          onClick={() => {
-                            remove("drafts", d.id);
-                            toast("Document deleted");
-                          }}
-                        >
-                          <Trash2 />
-                        </Button>
+                        {can("matters.delete") && (
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`Delete ${d.title}`}
+                            onClick={() => {
+                              if (remove("drafts", d.id)) toast(`${d.title} deleted`, { action: { label: "Undo", onClick: () => upsert("drafts", d) } });
+                            }}
+                          >
+                            <Trash2 />
+                          </Button>
+                        )}
                       </div>
                     </div>
                   </CardContent>
                 </Card>
-              </BlurFade>
+              </div>
             );
           })}
         </div>
@@ -195,6 +196,10 @@ export function LegalDocuments({ legalCase }: { legalCase: LegalCase }) {
               Case, client and lawyer details are filled in for you. Created {fmtDate(todayISO())}.
             </DialogDescription>
           </DialogHeader>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm text-muted-foreground">Language</span>
+            <DocLangToggle value={lang ?? db.firm.docLang} onChange={setLang} />
+          </div>
           <SampleNotice />
           <div className="grid gap-2 sm:grid-cols-2">
             {templatesFor("case").map((t) => (

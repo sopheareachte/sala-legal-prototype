@@ -108,7 +108,7 @@ function Column({
     <div
       ref={setNodeRef}
       className={cn(
-        "flex w-72 shrink-0 snap-start flex-col rounded-xl border bg-muted/40 p-2 transition-colors",
+        "flex w-72 shrink-0 snap-start flex-col rounded-lg border bg-muted/40 p-2 transition-colors",
         isOver && "border-primary/50 bg-primary/5"
       )}
     >
@@ -162,8 +162,8 @@ function Card({ task, dragging, parentRef }: { task: Task; dragging?: boolean; p
   return (
     <div
       className={cn(
-        "group cursor-grab rounded-lg border bg-card p-3 text-sm shadow-xs transition-shadow hover:shadow-md active:cursor-grabbing",
-        dragging && "rotate-2 shadow-lg ring-2 ring-primary/30"
+        "group cursor-grab rounded-lg border bg-card p-3 text-sm transition-colors hover:border-foreground/25 active:cursor-grabbing",
+        dragging && "shadow-md ring-1 ring-primary/40"
       )}
     >
       <div className="flex items-start gap-2">
@@ -175,7 +175,7 @@ function Card({ task, dragging, parentRef }: { task: Task; dragging?: boolean; p
           <PriorityDot priority={task.priority} withLabel />
           {task.due && (
             <span className={cn("inline-flex items-center gap-1 text-xs text-muted-foreground", late && "text-destructive")}>
-              <CalendarClock className="size-3" />
+              <CalendarClock className="size-3.5" />
               {fmtDate(task.due, "d MMM")}
             </span>
           )}

@@ -90,3 +90,17 @@ export function todayISO() {
 export function uid(prefix = "") {
   return prefix + Math.random().toString(36).slice(2, 9);
 }
+
+const KH_NUM = "០១២៣៤៥៦៧៨៩";
+const KH_MONTHS = ["មករា", "កុម្ភៈ", "មីនា", "មេសា", "ឧសភា", "មិថុនា", "កក្កដា", "សីហា", "កញ្ញា", "តុលា", "វិច្ឆិកា", "ធ្នូ"];
+export function khNum(n: number | string) {
+  return String(n).replace(/\d/g, (x) => KH_NUM[Number(x)]);
+}
+/** Solar date in Khmer, e.g. ថ្ងៃទី១៤ ខែធ្នូ ឆ្នាំ២០២៦ */
+export function khmerDate(date = new Date()) {
+  return `ថ្ងៃទី${khNum(date.getDate())} ខែ${KH_MONTHS[date.getMonth()]} ឆ្នាំ${khNum(date.getFullYear())}`;
+}
+/** Buddhist Era year. The BE year changes at Visak Bochea (around May); approximated as 1 May. */
+export function buddhistEra(date = new Date()) {
+  return date.getFullYear() + (date.getMonth() >= 4 ? 544 : 543);
+}

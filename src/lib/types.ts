@@ -14,7 +14,19 @@ export interface Firm {
   vatTin?: string; // tax ID shown on invoices
   khrRate: number; // KHR per 1 USD, used on invoices
   setupDone: boolean;
+  /** Language of printed invoices and receipts. */
+  invoiceLang: InvoiceLang;
+  /** Language of legal documents and contracts made from templates. */
+  docLang: DocLang;
+  /** Sample security settings (not enforced in the prototype). */
+  security: { require2fa: boolean; sessionHours: number };
 }
+
+export type InvoiceLang = "km" | "en";
+export type DocLang = "km" | "km-en";
+
+/** Access levels that decide what each person can see and do. */
+export type AccessLevel = "Partner" | "Attorney" | "Assistant" | "Staff";
 
 export type StaffRole =
   | "Managing partner"
@@ -42,6 +54,13 @@ export interface Staff {
   status: "Active" | "On leave" | "Inactive";
   joinedAt: string; // ISO date
   languages?: string[];
+  /** What this person can see and do in the app. */
+  access: AccessLevel;
+  /** Account state: invited people have not set a password yet; disabled people cannot sign in. */
+  account: "Active" | "Invited" | "Disabled";
+  lastSignIn?: string; // ISO datetime
+  invitedAt?: string;
+  invitedBy?: ID;
 }
 
 export interface PersonId {
@@ -92,6 +111,8 @@ export interface LegalCase {
   opposingParty?: string;
   opposingCounsel?: string;
   lawyerIds: ID[];
+  /** Who opened it in Sala. */
+  createdBy?: ID;
   summary: string;
   claimValue?: number;
   claimCurrency?: Currency;
@@ -127,6 +148,8 @@ export interface Contract {
   clientId?: ID; // the firm's client on this contract
   parties: Party[];
   lawyerIds: ID[];
+  /** Who opened it in Sala. */
+  createdBy?: ID;
   value?: number;
   currency: Currency;
   subject: string; // what the contract is about (property, item, amount…)
@@ -135,6 +158,8 @@ export interface Contract {
   body?: string; // HTML of the contract text (editor)
   templateId?: string;
   createdAt: string;
+  /** Language the text was made in. */
+  lang?: DocLang;
 }
 
 export type ParentType = "case" | "contract" | "client";
@@ -212,6 +237,31 @@ export interface Invoice {
   paidAt?: string;
   receiptNumber?: string; // RC-2026-0031
   paymentMethod?: "Cash" | "Bank transfer" | "ABA Pay" | "KHQR" | "Cheque";
+  /** Who drafted it. */
+  createdBy?: ID;
+  /** Set when an attorney assistant or staff member drafts it: it needs an attorney or partner to approve it. */
+  approval?: InvoiceApproval;
+  /** Each time it was shared with the client (Telegram, email…). */
+  shares?: InvoiceShare[];
+}
+
+export type ShareChannel = "Telegram" | "Email" | "WhatsApp" | "Copied" | "Other";
+
+export interface InvoiceShare {
+  via: ShareChannel;
+  at: string;
+  by: ID;
+  to?: string;
+  receipt?: boolean;
+}
+
+export interface InvoiceApproval {
+  state: "pending" | "approved" | "returned";
+  requestedBy?: ID;
+  requestedAt?: string;
+  by?: ID; // who approved or returned it
+  at?: string;
+  note?: string; // reason when returned
 }
 
 export interface Draft extends Parent {
@@ -225,13 +275,56 @@ export interface Draft extends Parent {
 export interface Activity {
   id: ID;
   at: string; // ISO datetime
+  actorId?: ID;
   text: string;
   kind: "case" | "contract" | "billing" | "task" | "client" | "team" | "document";
   link?: string; // hash route, e.g. "case-c1"
 }
 
+export type AuditAction =
+  | "create"
+  | "update"
+  | "delete"
+  | "sign_in"
+  | "sign_out"
+  | "sign_up"
+  | "invite"
+  | "access_change"
+  | "settings"
+  | "export"
+  | "submit"
+  | "approve"
+  | "return"
+  | "share"
+  | "denied";
+
+export interface AuditChange {
+  field: string;
+  from?: string;
+  to?: string;
+}
+
+/** One line of the audit trail: who did what, to which record, and when. */
+export interface AuditEntry {
+  id: ID;
+  at: string; // ISO datetime
+  actorId?: ID;
+  action: AuditAction;
+  entity: string; // Case, Contract, Client, Invoice, Staff, Firm, Session…
+  entityId?: ID;
+  label: string; // human name of the record, e.g. "CV-2026-014"
+  summary: string;
+  changes?: AuditChange[];
+  link?: string;
+}
+
 export interface DB {
   version: number;
+  /** Who is signed in on this browser (prototype only). */
+  sessionUserId?: ID;
+  /** A partner can preview the app with another access level. */
+  previewAccess?: AccessLevel;
+  audit: AuditEntry[];
   firm: Firm;
   staff: Staff[];
   clients: Client[];

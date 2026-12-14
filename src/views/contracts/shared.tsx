@@ -75,9 +75,9 @@ export function PartyEditor({
   const roles = rolesFor(type);
   const roleOptions = roles.includes(party.role) ? roles : [party.role, ...roles];
   return (
-    <div className="grid gap-4 rounded-xl border bg-card p-4">
+    <div className="grid gap-4 rounded-lg border bg-card p-4">
       <div className="flex flex-wrap items-end gap-3">
-        <div className="flex size-8 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary">{index + 1}</div>
+        <div className="flex size-8 items-center justify-center rounded-full border text-sm font-medium">{index + 1}</div>
         <Field label="Role in contract" className="min-w-40 flex-1">
           <Select value={party.role} onValueChange={(v) => onChange({ ...party, role: v })}>
             <SelectTrigger>

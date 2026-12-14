@@ -12,8 +12,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { Field, KV, Optional, PersonAvatar, StaffPicker } from "@/components/common";
 import { PersonFields, emptyPerson, type PersonValue } from "@/components/person-fields";
-import { ShimmerButton } from "@/components/magicui/shimmer-button";
-import { fireConfetti } from "@/components/magicui/confetti";
 import { CASE_TYPES, COURTS, PRIORITIES } from "@/lib/constants";
 import { fileSize, money, todayISO, uid } from "@/lib/format";
 import { navigate } from "@/lib/router";
@@ -172,7 +170,6 @@ export function NewCaseDialog({ open, onOpenChange }: { open: boolean; onOpenCha
     upsert("cases", lc);
     log(`Case ${ref} opened for ${clientName}`, "case", `case-${id}`);
     toast.success(`Case ${ref} created`);
-    fireConfetti();
     close(false);
     navigate(`case-${id}`);
   };
@@ -197,7 +194,7 @@ export function NewCaseDialog({ open, onOpenChange }: { open: boolean; onOpenCha
               >
                 <span className={cn("h-1 rounded-full bg-muted transition-colors", i <= step && "bg-primary")} />
                 <span className={cn("flex items-center gap-1 text-xs", i === step ? "font-medium text-foreground" : "text-muted-foreground")}>
-                  {i < step ? <Check className="size-3 text-primary" /> : <span className="tabular-nums">{i + 1}.</span>}
+                  {i < step ? <Check className="size-3.5 text-primary" /> : <span className="tabular-nums">{i + 1}.</span>}
                   <span className="truncate">{s}</span>
                 </span>
               </button>
@@ -440,7 +437,7 @@ export function NewCaseDialog({ open, onOpenChange }: { open: boolean; onOpenCha
               )}
 
               {step === 3 && (
-                <div className="grid gap-4 rounded-xl border bg-muted/30 p-4">
+                <div className="grid gap-4 rounded-lg border bg-muted/30 p-4">
                   <div>
                     <p className="font-mono text-xs text-muted-foreground">{ref}</p>
                     <p className="text-lg font-semibold">{f.title}</p>
@@ -483,9 +480,9 @@ export function NewCaseDialog({ open, onOpenChange }: { open: boolean; onOpenCha
               Next <ArrowRight />
             </Button>
           ) : (
-            <ShimmerButton onClick={create} className="h-9">
+            <Button onClick={create} className="h-9">
               <Check /> Create case
-            </ShimmerButton>
+            </Button>
           )}
         </div>
       </DialogContent>

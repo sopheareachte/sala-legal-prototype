@@ -10,13 +10,10 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Field, Optional, PersonAvatar, PhotoUpload } from "@/components/common";
-import { DotPattern } from "@/components/magicui/dot-pattern";
-import { ShimmerButton } from "@/components/magicui/shimmer-button";
-import { BorderBeam } from "@/components/magicui/border-beam";
-import { fireConfetti } from "@/components/magicui/confetti";
 import { LAWYER_ROLES, type Staff, type StaffRole } from "@/lib/types";
 import { todayISO, uid } from "@/lib/format";
 import { navigate } from "@/lib/router";
+import { accessForRole } from "@/lib/permissions";
 import { useDB } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
@@ -30,13 +27,13 @@ export function FirmHeaderPreview({ className }: { className?: string }) {
   const { db } = useDB();
   const f = db.firm;
   return (
-    <div className={cn("relative overflow-hidden rounded-xl bg-white p-5 text-neutral-800 shadow-xl ring-1 ring-black/5", className)}>
+    <div className={cn("relative overflow-hidden rounded-lg bg-white p-5 text-neutral-800 shadow-sm ring-1 ring-black/5", className)}>
       <div className="flex items-start gap-3">
         {f.logo ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={f.logo} alt="" className="size-12 rounded-md object-contain" />
         ) : (
-          <div className="flex size-12 shrink-0 items-center justify-center rounded-md bg-[#032ea1] text-lg font-bold text-white">
+          <div className="flex size-12 shrink-0 items-center justify-center rounded-md bg-[#1b3e69] text-lg font-bold text-white">
             {(f.name || "F").slice(0, 1)}
           </div>
         )}
@@ -49,7 +46,7 @@ export function FirmHeaderPreview({ className }: { className?: string }) {
           </p>
         </div>
         <div className="text-right">
-          <p className="text-sm font-bold text-[#032ea1]">INVOICE</p>
+          <p className="text-sm font-bold text-[#1b3e69]">INVOICE</p>
           <p className="font-mono text-[10px] text-neutral-500">INV-{new Date().getFullYear()}-0001</p>
         </div>
       </div>
@@ -71,7 +68,6 @@ export function SetupView() {
 
   const finish = () => {
     updateFirm({ setupDone: true });
-    fireConfetti();
     toast.success(`Welcome to Sala${f.name ? `, ${f.name}` : ""}`);
     navigate("dashboard");
   };
@@ -86,9 +82,8 @@ export function SetupView() {
     <div className="min-h-dvh lg:grid lg:grid-cols-[420px_1fr]">
       {/* Brand panel */}
       <aside className="relative overflow-hidden bg-sidebar px-6 py-8 text-sidebar-foreground sm:px-10 lg:sticky lg:top-0 lg:flex lg:h-dvh lg:flex-col">
-        <DotPattern className="text-white/[0.07] [mask-image:radial-gradient(420px_circle_at_top_left,white,transparent)]" />
         <div className="relative flex items-center gap-3">
-          <div className="flex size-10 items-center justify-center rounded-xl bg-sidebar-primary text-sidebar-primary-foreground">
+          <div className="flex size-10 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
             <Scale className="size-5" />
           </div>
           <div>
@@ -170,8 +165,7 @@ export function SetupView() {
               )}
               {step === 2 && (
                 <div className="mt-6 grid gap-6">
-                  <div className="relative overflow-hidden rounded-2xl border bg-card p-6">
-                    <BorderBeam size={90} duration={7} />
+                  <div className="relative overflow-hidden rounded-lg border bg-card p-6">
                     <div className="grid gap-4 sm:grid-cols-3">
                       <Summary icon={Building2} label="Firm" value={f.name || "Not named yet"} />
                       <Summary icon={Users} label="Lawyers" value={`${lawyers.length} added`} />
@@ -185,9 +179,9 @@ export function SetupView() {
                   <div className="lg:hidden">
                     <FirmHeaderPreview />
                   </div>
-                  <ShimmerButton className="h-12 w-full text-base sm:w-fit sm:px-8" onClick={finish}>
+                  <Button className="h-12 w-full text-base sm:w-fit sm:px-8" onClick={finish}>
                     Open dashboard <ArrowRight />
-                  </ShimmerButton>
+                  </Button>
                 </div>
               )}
             </motion.div>
@@ -217,9 +211,7 @@ export function SetupView() {
 function Summary({ icon: Icon, label, value }: { icon: React.ComponentType<{ className?: string }>; label: string; value: string }) {
   return (
     <div className="flex items-center gap-3">
-      <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-        <Icon className="size-5" />
-      </div>
+      <Icon className="size-5 shrink-0 text-muted-foreground" />
       <div className="min-w-0">
         <p className="text-xs text-muted-foreground">{label}</p>
         <p className="truncate font-medium">{value}</p>
@@ -301,7 +293,7 @@ function LawyersStep({ lawyers, onAdd, onRemove }: { lawyers: Staff[]; onAdd: (s
   return (
     <div className="mt-6 grid gap-6">
       <form
-        className="grid gap-4 rounded-xl border bg-card p-4 sm:p-5"
+        className="grid gap-4 rounded-lg border bg-card p-4 sm:p-5"
         onSubmit={(e) => {
           e.preventDefault();
           if (!form.name.trim()) return toast.error("Add the lawyer's name");
@@ -316,6 +308,8 @@ function LawyersStep({ lawyers, onAdd, onRemove }: { lawyers: Staff[]; onAdd: (s
             email: "",
             status: "Active",
             joinedAt: todayISO(),
+            access: accessForRole(form.role),
+            account: "Disabled",
           });
           setForm(empty);
         }}

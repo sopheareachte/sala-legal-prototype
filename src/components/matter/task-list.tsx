@@ -88,12 +88,12 @@ export function TaskList({
             <PriorityDot priority={t.priority} withLabel />
             {t.due && (
               <span className={cn("inline-flex items-center gap-1", late && "font-medium text-destructive")}>
-                <CalendarClock className="size-3" /> {fmtDate(t.due, "d MMM")} · {relDays(t.due)}
+                <CalendarClock className="size-3.5" /> {fmtDate(t.due, "d MMM")} · {relDays(t.due)}
               </span>
             )}
             {!parentId && <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]">{parentLabel(t)}</span>}
             {t.status === "in_progress" && <span className="text-primary">In progress</span>}
-            {t.status === "review" && <span className="text-amber-600 dark:text-warning">In review</span>}
+            {t.status === "review" && <span className="text-warning-foreground">In review</span>}
           </div>
         </div>
         {who && <PersonAvatar name={who.name} photo={who.photo} className="size-6" />}
@@ -117,7 +117,7 @@ export function TaskList({
           e.preventDefault();
           add();
         }}
-        className="grid gap-2 rounded-xl border bg-muted/40 p-3 sm:grid-cols-[1fr_auto_auto_auto_auto]"
+        className="grid gap-2 rounded-lg border bg-muted/40 p-3 sm:grid-cols-[1fr_auto_auto_auto_auto]"
       >
         <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Add a task, e.g. Request certified court record" className="bg-background" />
         <Input type="date" value={due} onChange={(e) => setDue(e.target.value)} className="bg-background sm:w-38" aria-label="Due date" />

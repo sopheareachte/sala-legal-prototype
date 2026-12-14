@@ -72,7 +72,7 @@ export function CalendarView() {
                       <p className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
                         {e.location && (
                           <span className="inline-flex items-center gap-1">
-                            {e.kind === "Hearing" ? <Gavel className="size-3" /> : <MapPin className="size-3" />}
+                            {e.kind === "Hearing" ? <Gavel className="size-3.5" /> : <MapPin className="size-3.5" />}
                             {e.location}
                           </span>
                         )}

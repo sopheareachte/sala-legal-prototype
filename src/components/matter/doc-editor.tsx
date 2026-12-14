@@ -5,6 +5,7 @@ import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/r
 import { StarterKit } from "@tiptap/starter-kit";
 import { TextAlign } from "@tiptap/extension-text-align";
 import { Highlight } from "@tiptap/extension-highlight";
+import { TableKit } from "@tiptap/extension-table";
 import {
   AlignCenter,
   AlignLeft,
@@ -25,6 +26,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { A4Page } from "./a4-page";
 
 /** Rich text editor for legal documents (Tiptap). Highlighted text marks blanks still to fill. */
 export function DocEditor({
@@ -39,7 +41,12 @@ export function DocEditor({
   className?: string;
 }) {
   const editor = useEditor({
-    extensions: [StarterKit, TextAlign.configure({ types: ["heading", "paragraph"] }), Highlight],
+    extensions: [
+      StarterKit,
+      TextAlign.configure({ types: ["heading", "paragraph"] }),
+      Highlight,
+      TableKit.configure({ table: { resizable: false } }),
+    ],
     content: html,
     editable,
     immediatelyRender: false,
@@ -57,12 +64,12 @@ export function DocEditor({
   }, [editor, editable]);
 
   return (
-    <div className={cn("overflow-hidden rounded-xl border bg-card", className)}>
+    <div className={cn("overflow-hidden rounded-lg border bg-card", className)}>
       {editable && editor && <Toolbar editor={editor} />}
-      <div className="bg-muted/40 p-3 sm:p-6">
-        <div className="doc-prose mx-auto max-w-[780px] rounded-md bg-white px-6 py-8 text-neutral-900 shadow-sm ring-1 ring-black/5 sm:px-12 sm:py-12">
+      <div className="bg-muted/40 p-2 sm:p-6">
+        <A4Page sheetClassName="doc-prose px-[64px] pt-[60px] pb-[72px] pl-[80px]">
           <EditorContent editor={editor} />
-        </div>
+        </A4Page>
       </div>
     </div>
   );

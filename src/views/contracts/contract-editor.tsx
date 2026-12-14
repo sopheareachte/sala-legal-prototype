@@ -9,30 +9,38 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { SampleNotice } from "@/components/common";
 import { DocEditor } from "@/components/matter/doc-editor";
 import { useDB } from "@/lib/store";
-import { fillTemplate, templatesFor, TEMPLATES } from "@/lib/templates";
-import type { Contract } from "@/lib/types";
+import { fillTemplate, templateHtml, templatesFor, TEMPLATES } from "@/lib/templates";
+import type { Contract, DocLang } from "@/lib/types";
+import { DOC_LANG_NAME, DocLangToggle } from "@/components/lang-toggle";
 
 /** Contract text: pick a template, fill it from the parties, then edit. */
 export function ContractEditor({ contract }: { contract: Contract }) {
-  const { db, patch, log } = useDB();
+  const { db, patch, log, can } = useDB();
   const options = templatesFor("contract", contract.type);
   const all = TEMPLATES.filter((t) => t.scope === "contract");
   const [templateId, setTemplateId] = useState(contract.templateId ?? options[0]?.id ?? all[0]?.id);
   const [html, setHtml] = useState(contract.body ?? "");
   const [editing, setEditing] = useState(!contract.body);
   const [dirty, setDirty] = useState(false);
+  const [lang, setLang] = useState<DocLang>(contract.lang ?? db.firm.docLang);
+  const canEdit = can("matters.edit");
 
-  const fill = (id = templateId) => {
+  const fill = (id = templateId, l = lang) => {
     const t = TEMPLATES.find((x) => x.id === id);
     if (!t) return;
-    const next = fillTemplate(t.html, { firm: db.firm, contract, client: db.clients.find((c) => c.id === contract.clientId) });
+    const next = fillTemplate(templateHtml(t, l), {
+      firm: db.firm,
+      contract,
+      client: db.clients.find((c) => c.id === contract.clientId),
+      lawyer: db.staff.find((s) => s.id === contract.lawyerIds[0]),
+    });
     setHtml(next);
     setDirty(true);
     setEditing(true);
   };
 
   const save = () => {
-    patch("contracts", contract.id, { body: html, templateId });
+    if (!patch("contracts", contract.id, { body: html, templateId, lang })) return;
     log(`Contract text of ${contract.ref} saved`, "contract", `contract-${contract.id}`);
     setDirty(false);
     toast.success("Contract text saved");
@@ -43,7 +51,7 @@ export function ContractEditor({ contract }: { contract: Contract }) {
   return (
     <div className="grid gap-3">
       <SampleNotice />
-      <div className="flex flex-col gap-2 rounded-xl border bg-card p-3 lg:flex-row lg:items-center">
+      <div className="flex flex-col gap-2 rounded-lg border bg-card p-3 lg:flex-row lg:items-center">
         <div className="flex flex-1 flex-wrap items-center gap-2">
           <Select
             value={templateId}
@@ -64,8 +72,19 @@ export function ContractEditor({ contract }: { contract: Contract }) {
               ))}
             </SelectContent>
           </Select>
+          <DocLangToggle
+            value={lang}
+            onChange={(v) => {
+              if (v === lang) return;
+              if (html && !window.confirm(`Switch the contract text to ${DOC_LANG_NAME[v].toLowerCase()}? The text is refilled from the template, so edits to the wording are replaced.`)) return;
+              setLang(v);
+              fill(templateId, v);
+              toast(`Contract text is now ${DOC_LANG_NAME[v].toLowerCase()}`);
+            }}
+          />
           <Button
             variant="outline"
+            disabled={!canEdit}
             onClick={() => {
               fill();
               toast.success("Refilled from the latest parties and contract details");
@@ -121,7 +140,7 @@ export function ContractEditor({ contract }: { contract: Contract }) {
           }}
         />
       ) : (
-        <div className="rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">
+        <div className="rounded-lg border border-dashed p-10 text-center text-sm text-muted-foreground">
           No text yet.{" "}
           <button type="button" className="cursor-pointer text-primary underline" onClick={() => fill()}>
             Fill the suggested template

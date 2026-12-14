@@ -9,8 +9,6 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ContractStatusBadge, EmptyState, PageHeader, StaffStack } from "@/components/common";
-import { BlurFade } from "@/components/magicui/blur-fade";
-import { MagicCard } from "@/components/magicui/magic-card";
 import { CONTRACT_STATUSES, CONTRACT_TYPES } from "@/lib/constants";
 import { fmtDate, money } from "@/lib/format";
 import { navigate } from "@/lib/router";
@@ -67,15 +65,14 @@ export function ContractsView() {
         }
       />
 
-      <BlurFade delay={0.05} className="mb-4 flex gap-2 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible">
+      <div className="mb-4 flex gap-2 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible">
         <Chip on={type === "all"} onClick={() => setType("all")} label="All" n={db.contracts.length} />
-        {CONTRACT_TYPES.map((t) => {
-          const Icon = CONTRACT_ICONS[t.value];
-          return <Chip key={t.value} on={type === t.value} onClick={() => setType(t.value)} label={t.value} kh={t.kh} n={count(t.value)} icon={<Icon className="size-3.5" />} />;
-        })}
-      </BlurFade>
+        {CONTRACT_TYPES.map((t) => (
+          <Chip key={t.value} on={type === t.value} onClick={() => setType(t.value)} label={t.value} kh={t.kh} n={count(t.value)} />
+        ))}
+      </div>
 
-      <BlurFade delay={0.1} className="mb-4 flex flex-col gap-2 sm:flex-row">
+      <div className="mb-4 flex flex-col gap-2 sm:flex-row">
         <div className="relative flex-1">
           <Search className="absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by title, reference or party name" className="pl-8" />
@@ -101,7 +98,7 @@ export function ContractsView() {
             <LayoutGrid />
           </Button>
         </div>
-      </BlurFade>
+      </div>
 
       {shown.length === 0 ? (
         <EmptyState
@@ -115,7 +112,7 @@ export function ContractsView() {
           }
         />
       ) : mode === "table" ? (
-        <BlurFade delay={0.15} className="rounded-xl border bg-card">
+        <div className="rounded-lg border bg-card">
           <Table>
             <TableHeader>
               <TableRow>
@@ -135,9 +132,7 @@ export function ContractsView() {
                   <TableRow key={c.id} className="cursor-pointer" onClick={() => navigate(`contract-${c.id}`)}>
                     <TableCell className="max-w-[300px]">
                       <a href={`#contract-${c.id}`} className="flex items-center gap-3" onClick={(e) => e.stopPropagation()}>
-                        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                          <Icon className="size-4" />
-                        </span>
+                        <Icon className="size-4 shrink-0 text-muted-foreground" />
                         <span className="min-w-0">
                           <span className="block truncate font-medium hover:underline">{c.title}</span>
                           <span className="font-mono text-xs text-muted-foreground">
@@ -171,22 +166,20 @@ export function ContractsView() {
               })}
             </TableBody>
           </Table>
-        </BlurFade>
+        </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {shown.map((c, i) => {
+          {shown.map((c) => {
             const Icon = CONTRACT_ICONS[c.type];
             const exp = expiringInDays(c);
             const meta = CONTRACT_TYPES.find((t) => t.value === c.type);
             return (
-              <BlurFade key={c.id} delay={0.05 + i * 0.04}>
+              <div key={c.id}>
                 <a href={`#contract-${c.id}`} className="block h-full">
-                  <MagicCard className={cn("h-full rounded-xl", exp !== null && "ring-1 ring-warning/50")}>
+                  <div className={cn("border bg-card transition-colors hover:border-foreground/25", "h-full rounded-lg", exp !== null && "ring-1 ring-warning/50")}>
                     <div className="flex h-full flex-col gap-3 p-5">
                       <div className="flex items-start justify-between gap-2">
-                        <span className="flex size-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                          <Icon className="size-5" />
-                        </span>
+                        <Icon className="size-5 shrink-0 text-muted-foreground" />
                         <ContractStatusBadge status={c.status} />
                       </div>
                       <div>
@@ -214,9 +207,9 @@ export function ContractsView() {
                         )}
                       </div>
                     </div>
-                  </MagicCard>
+                  </div>
                 </a>
-              </BlurFade>
+              </div>
             );
           })}
         </div>

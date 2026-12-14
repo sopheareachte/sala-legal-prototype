@@ -15,7 +15,7 @@ import {
   startOfWeek,
   subMonths,
 } from "date-fns";
-import { Bell, ChevronLeft, ChevronRight, Clock, MapPin, Plus, Trash2 } from "lucide-react";
+import { Bell, Check, ChevronLeft, ChevronRight, Clock, MapPin, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -33,11 +33,12 @@ import type { CalEvent, EventKind } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export const EVENT_TONE: Record<EventKind, string> = {
-  Hearing: "bg-brand-red/12 text-brand-red border-brand-red/25",
-  Meeting: "bg-primary/10 text-primary border-primary/20",
-  Deadline: "bg-warning/20 text-amber-700 border-warning/40 dark:text-warning",
-  Reminder: "bg-chart-3/15 text-[oklch(0.45_0.1_185)] border-chart-3/30 dark:text-chart-3",
-  Signing: "bg-chart-5/15 text-chart-5 border-chart-5/30",
+  // Colour only where it changes what someone does: court dates and deadlines.
+  Hearing: "bg-primary/10 text-primary border-primary/25",
+  Meeting: "bg-muted text-foreground/80 border-border",
+  Deadline: "bg-warning/20 text-warning-foreground border-warning/40",
+  Reminder: "bg-muted text-foreground/80 border-border",
+  Signing: "bg-muted text-foreground/80 border-border",
 };
 
 const REMINDERS: CalEvent["remind"][] = ["None", "1 hour before", "1 day before", "3 days before", "1 week before"];
@@ -52,7 +53,8 @@ export function EventCalendar({
   parentId?: string;
   showTasks?: boolean;
 }) {
-  const { db, upsert, remove, log, legalCase, contract } = useDB();
+  const { db, upsert, remove, log, legalCase, contract, can } = useDB();
+  const canEdit = can("calendar.edit");
   const [month, setMonth] = useState(() => startOfMonth(new Date()));
   const [editing, setEditing] = useState<CalEvent | null>(null);
 
@@ -79,8 +81,11 @@ export function EventCalendar({
     remind: "1 day before",
   });
 
+  // People who can't open cases and contracts see the event without a link to the matter.
   const parentLink = (e: CalEvent) =>
-    e.parentType === "case"
+    !can("matters.view")
+      ? null
+      : e.parentType === "case"
       ? { to: `case-${e.parentId}`, label: legalCase(e.parentId)?.ref }
       : e.parentType === "contract"
         ? { to: `contract-${e.parentId}`, label: contract(e.parentId)?.ref }
@@ -101,7 +106,7 @@ export function EventCalendar({
             <Button variant="outline" size="icon-sm" onClick={() => setMonth((m) => addMonths(m, 1))} aria-label="Next month">
               <ChevronRight />
             </Button>
-            <Button size="sm" className="ml-2" onClick={() => setEditing(newEvent())}>
+            <Button size="sm" className="ml-2" disabled={!canEdit} onClick={() => setEditing(newEvent())}>
               <Plus /> Event
             </Button>
           </div>
@@ -162,7 +167,7 @@ export function EventCalendar({
                   {dayEvents.length > 3 && <span className="hidden text-[11px] text-muted-foreground sm:inline">+{dayEvents.length - 3} more</span>}
                   {dayTasks.length > 0 && (
                     <span className="mt-auto text-[11px] text-muted-foreground">
-                      <span className="sm:hidden">{dayTasks.length}✓</span>
+                      <span className="inline-flex items-center gap-0.5 sm:hidden">{dayTasks.length}<Check className="size-3" /></span>
                       <span className="hidden sm:inline">
                         {dayTasks.length} task{dayTasks.length > 1 ? "s" : ""} due
                       </span>
@@ -186,7 +191,7 @@ export function EventCalendar({
         <CardHeader className="px-4">
           <CardTitle className="text-base">Coming up</CardTitle>
         </CardHeader>
-        <CardContent className="grid gap-2 px-4">
+        <CardContent className="grid divide-y px-4">
           {upcoming.length === 0 && <p className="text-sm text-muted-foreground">Nothing scheduled. Click a day to add one.</p>}
           {upcoming.map((e) => {
             const link = !parentId ? parentLink(e) : null;
@@ -195,9 +200,9 @@ export function EventCalendar({
                 type="button"
                 key={e.id}
                 onClick={() => setEditing(e)}
-                className="flex cursor-pointer gap-3 rounded-lg border p-2.5 text-left transition-colors hover:bg-accent/50"
+                className="-mx-2 flex cursor-pointer gap-3 rounded-md px-2 py-2.5 text-left transition-colors hover:bg-accent/60"
               >
-                <div className="flex w-11 shrink-0 flex-col items-center rounded-md bg-muted py-1">
+                <div className="flex w-11 shrink-0 flex-col items-center rounded-md border py-1">
                   <span className="text-[10px] text-muted-foreground uppercase">{format(parseISO(e.date), "MMM")}</span>
                   <span className="text-lg leading-none font-semibold">{format(parseISO(e.date), "d")}</span>
                 </div>
@@ -207,7 +212,7 @@ export function EventCalendar({
                     <span className={cn("rounded border px-1 text-[10px]", EVENT_TONE[e.kind])}>{e.kind}</span>
                     {e.time && (
                       <span className="inline-flex items-center gap-1">
-                        <Clock className="size-3" />
+                        <Clock className="size-3.5" />
                         {fmtTime(e.time)}
                       </span>
                     )}
@@ -216,7 +221,7 @@ export function EventCalendar({
                   </p>
                   {e.remind !== "None" && (
                     <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-muted-foreground">
-                      <Bell className="size-3" /> Reminder {e.remind}
+                      <Bell className="size-3.5" /> Reminder {e.remind}
                     </p>
                   )}
                 </div>

@@ -1,7 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Briefcase, FileSignature, ListTodo, Mail, Pencil, Phone, Plane, Scale, UserCheck, UserPlus, UserX, Users } from "lucide-react";
+import { Fragment, useMemo, useState } from "react";
+import { Briefcase, Check, Clock, FileSignature, KeyRound, ListTodo, Lock, Mail, MailPlus, Minus, Pencil, Phone, Plane, ShieldCheck, UserCheck, UserPlus, UserX, Users } from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ACCESS_LEVELS, can as levelCan, PERMISSIONS } from "@/lib/permissions";
+import { AccessBadge } from "@/views/auth";
+import type { AccessLevel } from "@/lib/types";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,9 +15,6 @@ import { Progress } from "@/components/ui/progress";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CaseStatusBadge, ContractStatusBadge, EmptyState, KV, PageHeader, PersonAvatar, PriorityDot } from "@/components/common";
-import { BlurFade } from "@/components/magicui/blur-fade";
-import { MagicCard } from "@/components/magicui/magic-card";
-import { NumberTicker } from "@/components/magicui/number-ticker";
 import { fmtDate, relDays, isOverdue } from "@/lib/format";
 import { useDB } from "@/lib/store";
 import { useUI } from "@/lib/ui-state";
@@ -33,7 +34,8 @@ function workload(db: DB, s: Staff) {
 }
 
 export function TeamView() {
-  const { db } = useDB();
+  const { db, can } = useDB();
+  const manage = can("team.manage");
   const ui = useUI();
   const [tab, setTab] = useState("all");
   const [q, setQ] = useState("");
@@ -43,15 +45,15 @@ export function TeamView() {
   const list = useMemo(
     () =>
       db.staff
-        .filter((s) => (tab === "all" ? true : tab === "lawyers" ? isLawyer(s) : !isLawyer(s)))
+        .filter((s) => (tab === "all" ? true : tab === "invited" ? s.account === "Invited" : tab === "lawyers" ? isLawyer(s) : !isLawyer(s)))
         .filter((s) => [s.name, s.nameKh, s.role, s.staffId, s.barNo].some((x) => x?.toLowerCase().includes(q.toLowerCase()))),
     [db.staff, tab, q]
   );
   const stats = [
-    { label: "Team members", value: db.staff.filter((s) => s.status !== "Inactive").length, icon: Users },
-    { label: "Lawyers", value: db.staff.filter((s) => isLawyer(s) && s.status !== "Inactive").length, icon: Scale },
-    { label: "On leave", value: db.staff.filter((s) => s.status === "On leave").length, icon: Plane },
-    { label: "Open tasks", value: db.tasks.filter((t) => t.status !== "done").length, icon: ListTodo },
+    { label: "Team members", value: db.staff.filter((s) => s.status !== "Inactive").length },
+    { label: "Lawyers", value: db.staff.filter((s) => isLawyer(s) && s.status !== "Inactive").length },
+    { label: "On leave", value: db.staff.filter((s) => s.status === "On leave").length },
+    { label: "Open tasks", value: db.tasks.filter((t) => t.status !== "done").length },
   ];
 
   return (
@@ -59,28 +61,27 @@ export function TeamView() {
       <PageHeader
         title="Lawyers & staff"
         kh="មេធាវី និងបុគ្គលិក"
-        description="Who is on the team, their Bar Association numbers and how much each person is carrying."
+        description="Who is on the team, what each person can see and do, and how much each person is carrying."
         actions={
-          <Button onClick={() => ui.setNewStaff(true)}>
-            <UserPlus /> Add lawyer or staff
-          </Button>
+          manage && (
+            <Button onClick={() => ui.setNewStaff(true)}>
+              <UserPlus /> Invite a team member
+            </Button>
+          )
         }
       />
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {stats.map((s, i) => (
-          <BlurFade key={s.label} delay={0.04 * i}>
+        {stats.map((s) => (
+          <div key={s.label}>
             <Card className="gap-1 py-4">
               <CardContent className="px-4">
-                <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <s.icon className="size-3.5" />
-                  {s.label}
-                </p>
-                <p className="text-2xl font-semibold">
-                  <NumberTicker value={s.value} />
+                <p className="text-sm text-muted-foreground">{s.label}</p>
+                <p className="text-2xl font-semibold tracking-tight tabular-nums">
+                  {(s.value).toLocaleString("en-US")}
                 </p>
               </CardContent>
             </Card>
-          </BlurFade>
+          </div>
         ))}
       </div>
 
@@ -90,20 +91,26 @@ export function TeamView() {
             <TabsTrigger value="all">All ({db.staff.length})</TabsTrigger>
             <TabsTrigger value="lawyers">Lawyers ({db.staff.filter(isLawyer).length})</TabsTrigger>
             <TabsTrigger value="staff">Staff ({db.staff.filter((s) => !isLawyer(s)).length})</TabsTrigger>
+            {db.staff.some((s) => s.account === "Invited") && <TabsTrigger value="invited">Invited ({db.staff.filter((s) => s.account === "Invited").length})</TabsTrigger>}
+            <TabsTrigger value="access">
+              <ShieldCheck className="size-3.5" /> Access levels
+            </TabsTrigger>
           </TabsList>
         </Tabs>
-        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, role, staff ID or Bar no." className="sm:w-72" />
+        {tab !== "access" && <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, role, staff ID or Bar no." className="sm:w-72" aria-label="Search the team" />}
       </div>
 
-      {list.length === 0 ? (
+      {tab === "access" ? (
+        <AccessMatrix />
+      ) : list.length === 0 ? (
         <EmptyState icon={Users} title="Nobody matches" />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {list.map((s, i) => {
+          {list.map((s) => {
             const w = workload(db, s);
             return (
-              <BlurFade key={s.id} delay={0.03 * i}>
-                <MagicCard className={cn("h-full cursor-pointer rounded-xl", s.status === "Inactive" && "opacity-60")} onClick={() => setOpenId(s.id)}>
+              <div key={s.id}>
+                <div className={cn("border bg-card transition-colors hover:border-foreground/25", "h-full cursor-pointer rounded-lg", s.status === "Inactive" && "opacity-60")} onClick={() => setOpenId(s.id)}>
                   <div className="flex h-full flex-col gap-4 p-5">
                     <div className="flex items-start gap-3">
                       <PersonAvatar name={s.name} photo={s.photo} className="size-14 text-base" />
@@ -113,6 +120,10 @@ export function TeamView() {
                         <p className="text-sm text-muted-foreground">{s.role}</p>
                       </div>
                       <Badge variant={STATUS_VARIANT[s.status]}>{s.status}</Badge>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                      <AccessBadge level={s.access} />
+                      <AccountState s={s} />
                     </div>
                     <div className="grid grid-cols-2 gap-2 text-xs">
                       <div className="rounded-md bg-muted/60 px-2 py-1.5">
@@ -141,7 +152,7 @@ export function TeamView() {
                       </div>
                       <Progress
                         value={w.pct}
-                        indicatorClassName={cn(w.pct >= 85 ? "bg-brand-red" : w.pct >= 60 ? "bg-warning" : "bg-primary")}
+                        indicatorClassName={cn(w.pct >= 85 ? "bg-destructive" : w.pct >= 60 ? "bg-warning" : "bg-primary")}
                       />
                       {s.languages?.length ? (
                         <div className="mt-1 flex flex-wrap gap-1">
@@ -154,8 +165,8 @@ export function TeamView() {
                       ) : null}
                     </div>
                   </div>
-                </MagicCard>
-              </BlurFade>
+                </div>
+              </div>
             );
           })}
         </div>
@@ -166,14 +177,118 @@ export function TeamView() {
   );
 }
 
+function AccountState({ s }: { s: Staff }) {
+  if (s.account === "Invited")
+    return (
+      <span className="inline-flex items-center gap-1 text-warning-foreground">
+        <MailPlus className="size-3.5" /> Invitation sent {s.invitedAt ? fmtDate(s.invitedAt) : ""}
+      </span>
+    );
+  if (s.account === "Disabled")
+    return (
+      <span className="inline-flex items-center gap-1 text-muted-foreground">
+        <Lock className="size-3.5" /> No sign-in
+      </span>
+    );
+  return (
+    <span className="inline-flex items-center gap-1 text-muted-foreground">
+      <Clock className="size-3.5" /> {s.lastSignIn ? `Last signed in ${relDays(s.lastSignIn.slice(0, 10)).toLowerCase()}` : "Never signed in"}
+    </span>
+  );
+}
+
+/** What each access level can do. */
+function AccessMatrix() {
+  const { db } = useDB();
+  const groups = Array.from(new Set(PERMISSIONS.map((p) => p.group)));
+  return (
+    <div className="grid gap-4">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {ACCESS_LEVELS.map((a) => {
+          const people = db.staff.filter((s) => s.access === a.value && s.account !== "Disabled");
+          return (
+            <Card key={a.value} className="gap-2 py-4">
+              <CardContent className="grid gap-2 px-4">
+                <div className="flex items-center justify-between">
+                  <AccessBadge level={a.value} />
+                  <span className="font-khmer text-xs text-muted-foreground">{a.kh}</span>
+                </div>
+                <p className="text-sm text-muted-foreground">{a.description}</p>
+                <div className="flex flex-wrap gap-1">
+                  {people.slice(0, 6).map((p) => (
+                    <PersonAvatar key={p.id} name={p.name} photo={p.photo} className="size-7 text-[10px]" />
+                  ))}
+                  {people.length === 0 && <span className="text-xs text-muted-foreground">Nobody yet</span>}
+                </div>
+              </CardContent>
+            </Card>
+          );
+        })}
+      </div>
+      <div className="overflow-x-auto rounded-lg border bg-card">
+        <table className="w-full min-w-[640px] text-sm">
+          <thead>
+            <tr className="border-b bg-muted/50 text-left">
+              <th className="px-4 py-2.5 font-medium">What they can do</th>
+              {ACCESS_LEVELS.map((a) => (
+                <th key={a.value} className="w-28 px-2 py-2.5 text-center font-medium">
+                  {a.label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {groups.map((g) => (
+              <Fragment key={g}>
+                <tr className="border-b bg-muted/20">
+                  <td colSpan={5} className="px-4 py-1.5 text-xs font-medium text-muted-foreground">
+                    {g}
+                  </td>
+                </tr>
+                {PERMISSIONS.filter((p) => p.group === g).map((p) => (
+                  <tr key={p.key} className="border-b last:border-b-0">
+                    <td className="px-4 py-2">{p.label}</td>
+                    {ACCESS_LEVELS.map((a) => (
+                      <td key={a.value} className="px-2 py-2 text-center">
+                        {levelCan(a.value, p.key) ? (
+                          <Check className="mx-auto size-4 text-success" aria-label="Allowed" />
+                        ) : (
+                          <Minus className="mx-auto size-4 text-muted-foreground/40" aria-label="Not allowed" />
+                        )}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </Fragment>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <ul className="grid gap-1.5 text-xs text-muted-foreground">
+        <li>
+          <span className="font-medium text-foreground">Attorneys and attorney assistants</span> see only the cases and contracts they are assigned to or opened, and only the invoices on those matters or that they created.
+        </li>
+        <li>
+          <span className="font-medium text-foreground">Invoice approval.</span> An invoice drafted by an attorney assistant or staff member goes to the lawyers on that matter and to the partners. Until one of them approves it, it can be previewed but not downloaded, sent or paid. They can also send it back with a note. Once approved, it can be sent to the client by Telegram, email, WhatsApp or another app from under the invoice.
+        </li>
+        <li>
+          Everyone can use the dashboard and calendar. Every change, approval and blocked attempt is kept in the audit trail. In this prototype the levels are fixed; a partner could adjust them in the real app.
+        </li>
+      </ul>
+    </div>
+  );
+}
+
 function ProfileSheet({ id, onClose }: { id: string | null; onClose: () => void }) {
-  const { db, staff, patch, log, legalCase, contract } = useDB();
+  const { db, staff, patch, log, legalCase, contract, can, me, audit } = useDB();
+  const manage = can("team.manage");
   const [editOpen, setEditOpen] = useState(false);
   const s = staff(id ?? undefined);
   const w = s ? workload(db, s) : null;
   const setStatus = (status: Staff["status"]) => {
     if (!s) return;
-    patch("staff", s.id, { status });
+    if (status === "Inactive" && s.id === me.id) return toast.error("You can't deactivate yourself.");
+    if (!patch("staff", s.id, status === "Inactive" ? { status, account: "Disabled" } : { status })) return;
     log(`${s.name} is now ${status.toLowerCase()}`, "team", "team");
     toast.success(`${s.name} set to ${status}`);
   };
@@ -190,6 +305,11 @@ function ProfileSheet({ id, onClose }: { id: string | null; onClose: () => void 
                 <SheetDescription>
                   {s.role} · <Badge variant={STATUS_VARIANT[s.status]}>{s.status}</Badge>
                 </SheetDescription>
+                <div className="mt-1 flex flex-wrap items-center justify-center gap-2 text-xs">
+                  <AccessBadge level={s.access} />
+                  <AccountState s={s} />
+                </div>
+                {manage && (
                 <div className="mt-2 flex flex-wrap justify-center gap-2">
                   <Button size="sm" variant="outline" onClick={() => setEditOpen(true)}>
                     <Pencil /> Edit
@@ -209,9 +329,27 @@ function ProfileSheet({ id, onClose }: { id: string | null; onClose: () => void 
                     </Button>
                   )}
                 </div>
+                )}
               </SheetHeader>
               <div className="grid gap-6 px-4 pb-8">
-                <dl className="grid grid-cols-2 gap-4 rounded-xl border p-4">
+                {manage && <AccountPanel s={s} me={me.id} onAccess={(level) => {
+                  const partners = db.staff.filter((x) => x.access === "Partner" && x.account !== "Disabled");
+                  if (s.id === me.id) return toast.error("You can't change your own access level. Ask another partner.");
+                  if (s.access === "Partner" && level !== "Partner" && partners.length <= 1) return toast.error("The firm needs at least one partner with full access.");
+                  patch("staff", s.id, { access: level });
+                  toast.success(`${s.name} now has ${ACCESS_LEVELS.find((a) => a.value === level)?.label} access`);
+                }} onAccount={(account) => {
+                  if (s.id === me.id) return toast.error("You can't turn off your own sign-in.");
+                  if (account === "Disabled" && s.access === "Partner" && db.staff.filter((x) => x.access === "Partner" && x.account !== "Disabled").length <= 1)
+                    return toast.error("The firm needs at least one partner who can sign in.");
+                  patch("staff", s.id, { account });
+                  toast.success(account === "Disabled" ? `${s.name} can no longer sign in` : `${s.name} can sign in again`);
+                }} onResend={() => {
+                  audit({ action: "invite", entity: "Staff", entityId: s.id, label: s.name, summary: `Sent the invitation to ${s.email} again`, link: "team" });
+                  patch("staff", s.id, { invitedAt: new Date().toISOString() });
+                  toast.success(`Invitation sent again to ${s.email}`, { description: "Sample only. No email is sent." });
+                }} />}
+                <dl className="grid grid-cols-2 gap-4 rounded-lg border p-4">
                   <KV label="Staff ID">
                     <span className="font-mono">{s.staffId}</span>
                   </KV>
@@ -285,5 +423,62 @@ function ProfileSheet({ id, onClose }: { id: string | null; onClose: () => void 
       </Sheet>
       <StaffDialog open={editOpen} onOpenChange={setEditOpen} staff={s} />
     </>
+  );
+}
+
+function AccountPanel({
+  s,
+  me,
+  onAccess,
+  onAccount,
+  onResend,
+}: {
+  s: Staff;
+  me: string;
+  onAccess: (l: AccessLevel) => void;
+  onAccount: (a: Staff["account"]) => void;
+  onResend: () => void;
+}) {
+  const self = s.id === me;
+  return (
+    <section className="grid gap-3 rounded-lg border p-4">
+      <h3 className="flex items-center gap-2 text-sm font-medium">
+        <KeyRound className="size-4" /> Sign-in and access
+      </h3>
+      <div className="grid gap-1.5">
+        <span className="text-xs text-muted-foreground">Access level</span>
+        <Select value={s.access} onValueChange={(v) => onAccess(v as AccessLevel)} disabled={self}>
+          <SelectTrigger aria-label="Access level">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {ACCESS_LEVELS.map((a) => (
+              <SelectItem key={a.value} value={a.value}>
+                {a.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <p className="text-xs text-muted-foreground">{self ? "You can't change your own access." : ACCESS_LEVELS.find((a) => a.value === s.access)?.description}</p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {s.account === "Invited" && (
+          <Button size="sm" variant="outline" onClick={onResend}>
+            <MailPlus /> Send invitation again
+          </Button>
+        )}
+        {s.account === "Disabled" ? (
+          <Button size="sm" variant="outline" onClick={() => onAccount(s.invitedAt && !s.lastSignIn ? "Invited" : "Active")}>
+            <UserCheck /> Allow sign-in
+          </Button>
+        ) : (
+          !self && (
+            <Button size="sm" variant="ghost" className="text-destructive" onClick={() => onAccount("Disabled")}>
+              <Lock /> Turn off sign-in
+            </Button>
+          )
+        )}
+      </div>
+    </section>
   );
 }

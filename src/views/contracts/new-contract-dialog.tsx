@@ -11,14 +11,13 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Field, KV, Optional, StaffPicker } from "@/components/common";
-import { ShimmerButton } from "@/components/magicui/shimmer-button";
-import { fireConfetti } from "@/components/magicui/confetti";
 import { CONTRACT_TYPES } from "@/lib/constants";
 import { fmtDate, money, todayISO, uid } from "@/lib/format";
 import { navigate } from "@/lib/router";
 import { useDB } from "@/lib/store";
-import { fillTemplate, templatesFor } from "@/lib/templates";
-import type { Contract, ContractType, Currency, Party } from "@/lib/types";
+import { fillTemplate, templateHtml, templatesFor } from "@/lib/templates";
+import { DocLangToggle } from "@/components/lang-toggle";
+import type { Contract, ContractType, Currency, Party, DocLang } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { CONTRACT_ICONS, MoneyInput, PartyEditor, newParty, partyFromClient } from "./shared";
 
@@ -54,6 +53,7 @@ export function NewContractDialog({ open, onOpenChange }: { open: boolean; onOpe
   const { db, me, upsert, log, nextContractRef, client } = useDB();
   const [step, setStep] = useState(0);
   const [d, setD] = useState<Draft>(blank);
+  const [lang, setLang] = useState<DocLang | null>(null);
 
   const close = (v: boolean) => {
     onOpenChange(v);
@@ -61,6 +61,7 @@ export function NewContractDialog({ open, onOpenChange }: { open: boolean; onOpe
       setTimeout(() => {
         setStep(0);
         setD(blank());
+        setLang(null);
       }, 200);
     }
   };
@@ -107,11 +108,11 @@ export function NewContractDialog({ open, onOpenChange }: { open: boolean; onOpe
       templateId: tpl?.id,
       createdAt: todayISO(),
     };
-    contract.body = tpl ? fillTemplate(tpl.html, { firm: db.firm, contract }) : "";
+    contract.lang = lang ?? db.firm.docLang;
+    contract.body = tpl ? fillTemplate(templateHtml(tpl, contract.lang), { firm: db.firm, contract, lawyer: db.staff.find((s) => s.id === contract.lawyerIds[0]) }) : "";
     upsert("contracts", contract);
     log(`Contract ${contract.ref} created: ${contract.title}`, "contract", `contract-${id}`);
     toast.success(`${contract.ref} created as a draft`, { description: "The contract text was filled from the parties you entered." });
-    fireConfetti();
     close(false);
     navigate(`contract-${id}`);
   };
@@ -166,14 +167,12 @@ export function NewContractDialog({ open, onOpenChange }: { open: boolean; onOpe
                     key={t.value}
                     onClick={() => pickType(t.value)}
                     className={cn(
-                      "group flex cursor-pointer flex-col gap-2 rounded-xl border p-4 text-left transition-all hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md",
-                      on && "border-primary bg-primary/5 ring-2 ring-primary/20"
+                      "group flex cursor-pointer flex-col gap-2 rounded-lg border p-4 text-left transition-colors hover:border-foreground/25",
+                      on && "border-primary ring-1 ring-primary"
                     )}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="flex size-10 items-center justify-center rounded-lg bg-primary/10 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
-                        <Icon className="size-5" />
-                      </span>
+                      <Icon className="size-5 shrink-0 text-muted-foreground" />
                       {on && <Check className="size-4 text-primary" />}
                     </div>
                     <div>
@@ -280,7 +279,7 @@ export function NewContractDialog({ open, onOpenChange }: { open: boolean; onOpe
 
           {step === 3 && d.type && (
             <div className="grid gap-4">
-              <div className="grid gap-4 rounded-xl border bg-muted/30 p-4 sm:grid-cols-3">
+              <div className="grid gap-4 rounded-lg border bg-muted/30 p-4 sm:grid-cols-3">
                 <KV label="Type">
                   {d.type} <span className="font-khmer text-xs font-normal text-muted-foreground">{meta?.kh}</span>
                 </KV>
@@ -312,9 +311,12 @@ export function NewContractDialog({ open, onOpenChange }: { open: boolean; onOpe
                     </div>
                   ))}
               </div>
-              <p className="text-xs text-muted-foreground">
-                The contract text is filled from the sample {d.type.toLowerCase()} template. You can edit it on the Contract tab.
-              </p>
+              <div className="flex flex-col gap-2 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-sm text-muted-foreground">
+                  The text is filled from the sample {d.type.toLowerCase()} template. You can edit it on the Contract tab.
+                </p>
+                <DocLangToggle value={lang ?? db.firm.docLang} onChange={setLang} />
+              </div>
             </div>
           )}
         </motion.div>
@@ -332,9 +334,9 @@ export function NewContractDialog({ open, onOpenChange }: { open: boolean; onOpe
               Next <ArrowRight />
             </Button>
           ) : (
-            <ShimmerButton onClick={create}>
+            <Button onClick={create}>
               <Check /> Create contract
-            </ShimmerButton>
+            </Button>
           )}
         </div>
       </DialogContent>
