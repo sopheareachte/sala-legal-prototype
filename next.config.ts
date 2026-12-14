@@ -1,9 +1,10 @@
 import type { NextConfig } from "next";
 
+// Static export so the prototype can be opened as plain files (no server needed).
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
+  output: "export",
+  images: { unoptimized: true },
+  productionBrowserSourceMaps: process.env.SOURCEMAPS === "1",
   turbopack: {
     rules: {
       "*.css": {

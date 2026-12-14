@@ -1,36 +1,83 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Sala: legal case management prototype (Cambodia)
 
-## Getting Started
+A clickable UI prototype of a case management web app for a Cambodian law firm.
+It shows the screens and the flow only: all data is sample data kept in your
+browser (localStorage). There is no backend, no login and nothing is sent anywhere.
 
-First, run the development server:
+Built with Next.js (App Router), shadcn/ui components, Magic UI style animations
+(motion), Tiptap for the document editor and dnd-kit for the kanban boards.
+
+## Run it
+
+Needs Node.js 20 or newer.
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Then open http://localhost:3000.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Other scripts:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- `npm run build` makes a static export in `out/`.
+- `npm run preview` builds and then makes `preview/`, a self-contained copy with
+  relative asset paths you can host from any folder.
+- `npm run lint` runs ESLint.
 
-## Learn More
+To start over with fresh sample data, open Firm settings and press
+"Reset sample data" (or clear the site's localStorage).
 
-To learn more about Next.js, take a look at the following resources:
+## What is in it
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- **First run setup:** firm name (English and Khmer), logo, address, email, phone,
+  VAT TIN, all optional, then lawyers and staff (name, ID, photo). "Skip and use the
+  sample firm" loads Mekong Law Group.
+- **Dashboard:** today's hearings and deadlines, my tasks, active cases and
+  contracts, billing totals in USD and KHR, recent activity.
+- **Cases:** create a case (civil, criminal, commercial, labor, family, land and
+  property, administrative), pick the court, assign lawyers, add or pick a
+  client. Each case has an overview, calendar with reminders, to do list, kanban
+  board, documents, billing (invoices and receipts) and legal documents written
+  from sample templates in an editor.
+- **Contracts:** lease, sale, gift, loan, service, employment and power of
+  attorney. Add parties (name, phone, address, birthday, Khmer ID or passport),
+  draft from a template in the editor, documents, billing, to do, kanban, calendar.
+- **Clients (CRM):** every client with their cases, contracts, invoices,
+  documents, notes and timeline.
+- **Team:** lawyers and staff, roles, bar numbers, workload.
+- **Billing:** all invoices and receipts, payment recording, printable invoice
+  with VAT 10% and KHR conversion.
+- **Calendar** for the whole firm, and a **Templates** library.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Design choices
 
-## Deploy on Vercel
+- **Routing:** one page with hash routes (`#cases`, `#case-c1`, `#contract-k1`
+  and so on) so the static build works anywhere, including inside a sandboxed
+  preview frame. In a real app these would be normal Next.js routes.
+- **shadcn/ui and Magic UI:** the component files in `src/components/ui` and
+  `src/components/magicui` follow the shadcn "nova" style and Magic UI's
+  components, written in by hand because the registries could not be reached when
+  this was built. You can replace any of them with the CLI versions, for example
+  `npx shadcn@latest add button` or `npx shadcn@latest add @magicui/number-ticker`.
+- **Cambodian context:** courts (Courts of First Instance, Court of Appeal,
+  Supreme Court, Arbitration Council, NCAC, Cadastral Commission), Khmer names,
+  Phnom Penh and provincial addresses, +855 phone numbers, Khmer ID and passport
+  numbers, USD with KHR at a set rate (4,100 by default, editable in settings).
+- **Khmer labels** appear beside the English ones in the menu and on case and
+  contract types. They should be checked by a native speaker.
+- **Templates** for legal documents and contracts are samples to show the editor
+  flow. They are not legal advice and are not reviewed for use under Cambodian law.
+- **Colours:** a deep blue and a red taken from the Cambodian flag, with dark mode.
+- **Screen sizes:** works on phones, tablets and wide screens. The sidebar becomes a
+  menu on small screens, lists switch to cards on phones, table columns appear as
+  their box gets wider (Tailwind container queries), boards and tab bars scroll
+  sideways, and the month calendar shows coloured bars instead of titles on phones.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Where things live
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `src/lib`: types, constants (case types, courts, contract types), sample data,
+  templates, the in-browser store and the hash router.
+- `src/components`: app shell, shared pieces and the case/contract building blocks
+  (tasks, kanban, calendar, documents, billing, editor).
+- `src/views`: one folder or file per screen.
